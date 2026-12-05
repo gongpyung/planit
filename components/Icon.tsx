@@ -16,6 +16,8 @@ export type IconName =
   | "externalLink"
   | "lock"
   | "mapPin"
+  | "monitor"
+  | "moon"
   | "moreHorizontal"
   | "panelRightClose"
   | "plus"
@@ -25,6 +27,7 @@ export type IconName =
   | "share"
   | "sparkles"
   | "stop"
+  | "sun"
   | "trash"
   | "undo"
   | "unlock"
@@ -84,6 +87,13 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle cx="12" cy="10" r="3" />
     </>
   ),
+  monitor: (
+    <>
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </>
+  ),
+  moon: <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />,
   moreHorizontal: (
     <>
       <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
@@ -124,6 +134,12 @@ const PATHS: Record<IconName, ReactNode> = {
     <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z" />
   ),
   stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </>
+  ),
   trash: (
     <>
       <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
