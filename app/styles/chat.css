@@ -88,7 +88,7 @@ textarea:focus-visible {
 .trip-pill--add:hover {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .utility-bar__right {
@@ -157,13 +157,13 @@ textarea:focus-visible {
 .tool-button.is-active {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .tool-button.is-danger:hover:not(:disabled) {
-  border-color: var(--accent-dark);
+  border-color: var(--accent-ink);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .utility-bar__more {
@@ -227,7 +227,7 @@ textarea:focus-visible {
 }
 
 .utility-more__item.is-danger:not(:disabled) {
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .utility-more__item.is-danger:hover:not(:disabled),
@@ -258,7 +258,7 @@ textarea:focus-visible {
 .day-nav__add:hover {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .day-card__header.has-tools {
@@ -314,9 +314,9 @@ textarea:focus-visible {
 }
 
 .day-tool-btn.is-danger:hover:not(:disabled) {
-  border-color: var(--accent-dark);
+  border-color: var(--accent-ink);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .stop-row {
@@ -523,7 +523,7 @@ textarea:focus-visible {
   border: 1px solid var(--accent);
   border-radius: var(--radius-card);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
   font-size: 0.86rem;
   font-weight: 700;
 }
@@ -584,7 +584,7 @@ textarea:focus-visible {
 .theme-option.is-active {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .theme-swatch {
@@ -654,9 +654,9 @@ textarea:focus-visible {
 }
 
 .btn--danger {
-  border-color: var(--accent-dark);
+  border-color: var(--accent-ink);
   background: var(--surface);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .btn--danger:hover:not(:disabled) {
@@ -782,7 +782,7 @@ textarea:focus-visible {
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
   cursor: pointer;
   font-size: 0.84rem;
   font-weight: 800;
@@ -2079,7 +2079,7 @@ textarea:focus-visible {
 
 .proposal-badge.is-delete {
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .proposal-badge.is-move {

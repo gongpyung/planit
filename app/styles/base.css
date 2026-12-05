@@ -11,6 +11,7 @@
   --line-strong: #b0b0b0;
   --accent: #ff385c;
   --accent-dark: #e00b41;
+  --accent-ink: var(--accent-dark);
   --accent-soft: #fff0f3;
   --info: #006c9f;
   --success: #008a05;
@@ -21,7 +22,7 @@
   --tag-bg: var(--warning-soft);
   --tag-fg: var(--warning);
   --tag-booked-bg: var(--accent-soft);
-  --tag-booked-fg: var(--accent-dark);
+  --tag-booked-fg: var(--accent-ink);
   --tag-free-bg: var(--success-soft);
   --tag-free-fg: var(--success);
   --category-bg: var(--surface-soft);
@@ -112,6 +113,7 @@
     --muted: #a0a0a0;
     --line: #3a3a3a;
     --line-strong: #6b6b6b;
+    --accent-ink: color-mix(in srgb, var(--accent) 55%, var(--ink));
     --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
     --info: #5eb8e8;
     --success: #5bc65f;

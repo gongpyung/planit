@@ -59,6 +59,9 @@
   align-items: stretch;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .stop-row:last-of-type {
@@ -67,6 +70,11 @@
 
 .stop-row.is-visited {
   background: var(--surface-soft);
+}
+
+.stop-row:has(> .stop-card.is-active) {
+  background: var(--accent-soft);
+  box-shadow: inset 4px 0 0 var(--accent);
 }
 
 .stop-card {
@@ -90,9 +98,9 @@
   background: var(--surface-soft);
 }
 
-.stop-card.is-active {
-  background: var(--accent-soft);
-  box-shadow: inset 4px 0 0 var(--accent);
+.stop-card.is-active,
+.stop-card.is-active:hover {
+  background: transparent;
 }
 
 .stop-check {
@@ -138,7 +146,7 @@
   justify-content: flex-start;
   min-width: 0;
   padding-top: 2px;
-  color: var(--accent-dark);
+  color: var(--accent-ink);
   font-size: 0.86rem;
   font-weight: 900;
   word-break: keep-all;

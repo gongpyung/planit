@@ -14,6 +14,7 @@ const DARK_TOKENS = [
   "--muted",
   "--line",
   "--line-strong",
+  "--accent-ink",
   "--accent-soft",
   "--info",
   "--success",
@@ -67,6 +68,10 @@ describe("dark palette", () => {
     expect(darkBlock).not.toMatch(/\[data-color-mode="dark"\]\s*\{[^}]*--accent:/);
     expect(darkBlock).toContain('[data-color-mode="dark"][data-theme="monochrome"]');
   });
+
+  it("maps --tag-booked-fg to --accent-ink for dark-mode contrast", () => {
+    expect(base).toContain("--tag-booked-fg: var(--accent-ink);");
+  });
 });
 
 const ALLOWED_LITERALS = new Set(["#03c75a", "#2563eb", "#ffffff"]);
@@ -93,5 +98,22 @@ describe("component stylesheets", () => {
   it("never pairs Ink-filled backgrounds with the accent text color", () => {
     const chat = read("chat.css");
     expect(chat).not.toMatch(/background:\s*var\(--ink\);\s*color:\s*var\(--on-accent\)/);
+  });
+
+  it("uses --accent-ink instead of --accent-dark for text in component stylesheets", () => {
+    const files = readdirSync(STYLES).filter((f) => f.endsWith(".css") && f !== "base.css");
+    const offenders = files.filter((file) =>
+      /(?:^|[;\s{])color:\s*var\(--accent-dark\)/.test(read(file)),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("highlights the full active .stop-row without letting .stop-card cover .stop-check", () => {
+    const itinerary = read("itinerary.css");
+    const visitedIndex = itinerary.indexOf(".stop-row.is-visited");
+    const activeRowIndex = itinerary.indexOf(".stop-row:has(> .stop-card.is-active)");
+    expect(visitedIndex).toBeGreaterThan(-1);
+    expect(activeRowIndex).toBeGreaterThan(visitedIndex);
+    expect(itinerary).toMatch(/\.stop-card\.is-active[\s\S]*?background:\s*transparent;/);
   });
 });

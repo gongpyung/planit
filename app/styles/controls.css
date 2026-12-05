@@ -158,7 +158,7 @@
 .category-filter__chip.is-active {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
 }
 
 .stop-card.is-hidden-by-filter,
