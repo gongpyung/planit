@@ -2150,7 +2150,11 @@ textarea:focus-visible {
   .app-shell.chat-open .utility-bar__right {
     width: 100%;
     flex-wrap: wrap;
-    justify-content: space-between;
+    justify-content: flex-end;
+  }
+
+  .app-shell.chat-open .utility-bar__tools {
+    margin-right: auto;
   }
 }
 
@@ -2177,11 +2181,12 @@ textarea:focus-visible {
   .utility-bar__right {
     width: 100%;
     flex-wrap: wrap;
-    justify-content: space-between;
+    justify-content: flex-end;
   }
 
   .utility-bar__tools {
     flex-wrap: wrap;
+    margin-right: auto;
   }
 }
 
