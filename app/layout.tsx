@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { colorModeInitScript } from "@/lib/colorMode";
 
 export const metadata: Metadata = {
   title: "Planit - 여행 계획을 해보자",
@@ -18,6 +19,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko" data-theme="airbnb" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: colorModeInitScript() }} />
+      </head>
       <body>{children}</body>
     </html>
   );

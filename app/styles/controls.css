@@ -166,3 +166,16 @@
 .day-card.is-hidden-by-category {
   display: none;
 }
+
+.color-mode-button {
+  width: 44px;
+  padding: 0;
+}
+
+.shared-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}

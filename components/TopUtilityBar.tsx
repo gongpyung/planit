@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Trip } from "@/lib/types";
 import { Icon } from "./Icon";
+import { ColorModeButton } from "./ColorModeButton";
 
 export type TopUtilityBarProps = {
   trips: Trip[];
@@ -279,6 +280,7 @@ export function TopUtilityBar({
               AI 채팅
             </button>
           </div>
+          <ColorModeButton />
         </div>
       </div>
     </div>

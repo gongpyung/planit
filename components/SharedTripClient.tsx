@@ -7,6 +7,7 @@ import { DayNav } from "@/components/DayNav";
 import { ItineraryList } from "@/components/ItineraryList";
 import { MapPanel } from "@/components/MapPanel";
 import { TripHeader } from "@/components/TripHeader";
+import { ColorModeButton } from "@/components/ColorModeButton";
 import { LABELS } from "@/lib/labels";
 import type { Trip } from "@/lib/types";
 import {
@@ -108,6 +109,9 @@ export function SharedTripClient({
 
   return (
     <div className="app-shell">
+      <div className="shared-toolbar">
+        <ColorModeButton />
+      </div>
       <TripHeader trip={trip} />
 
       <main className="planner">
