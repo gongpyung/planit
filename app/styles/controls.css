@@ -167,9 +167,10 @@
   display: none;
 }
 
-.color-mode-button {
+.tool-button.color-mode-button {
   width: 44px;
   padding: 0;
+  flex: 0 0 auto;
 }
 
 .shared-toolbar {

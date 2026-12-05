@@ -24,8 +24,16 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
+function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 function getSnapshot(): ColorMode {
-  return readStoredColorMode(window.localStorage);
+  return readStoredColorMode(safeStorage());
 }
 
 function getServerSnapshot(): ColorMode {
@@ -44,7 +52,7 @@ export function useColorMode(): { mode: ColorMode; cycle: () => void } {
   }, [mode]);
 
   const cycle = useCallback(() => {
-    writeStoredColorMode(window.localStorage, nextColorMode(getSnapshot()));
+    writeStoredColorMode(safeStorage(), nextColorMode(getSnapshot()));
     window.dispatchEvent(new Event(COLOR_MODE_EVENT));
   }, []);
 

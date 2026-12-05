@@ -48,7 +48,7 @@ export function writeStoredColorMode(
     if (mode === "system") storage.removeItem(COLOR_MODE_STORAGE_KEY);
     else storage.setItem(COLOR_MODE_STORAGE_KEY, mode);
   } catch {
-    // Storage can be blocked (private mode); the mode then lasts for this page only.
+    // Storage can be blocked (private mode); ignore and fall back to system.
   }
 }
 

@@ -17,6 +17,7 @@ const DARK_TOKENS = [
   "--accent-ink",
   "--accent-soft",
   "--info",
+  "--route-fg",
   "--success",
   "--success-soft",
   "--warning",
@@ -67,6 +68,9 @@ describe("dark palette", () => {
   it("keeps preset accents and lifts only monochrome", () => {
     expect(darkBlock).not.toMatch(/\[data-color-mode="dark"\]\s*\{[^}]*--accent:/);
     expect(darkBlock).toContain('[data-color-mode="dark"][data-theme="monochrome"]');
+    expect(darkBlock).toMatch(
+      /\[data-color-mode="dark"\]\[data-theme="monochrome"\]\s*\{[^}]*--on-accent:/,
+    );
   });
 
   it("maps --tag-booked-fg to --accent-ink for dark-mode contrast", () => {

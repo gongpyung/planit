@@ -129,7 +129,7 @@ Color mode is independent of the trip theme preset. `data-theme` picks the accen
 - **Control:** `ColorModeButton`, a 44px icon-only `tool-button` cycling `system` → `light` → `dark`. Icons: monitor (system), sun (light), moon (dark). `aria-label` and `title` read `테마: <현재> — 누르면 <다음>`. It is the last child of `.utility-bar__right` and also appears in `.shared-toolbar` above the header on the read-only share page. Hidden in print.
 - **Persistence:** `localStorage["planit:color-mode"]` holds `light` or `dark`; no key means `system`. An inline `<head>` script sets `data-color-mode` before first paint. In `system` mode the OS preference is followed live; other tabs sync via the `storage` event.
 - **Print:** Always light. All dark overrides live inside `@media screen`.
-- **Accents:** `--accent` and `--accent-dark` keep each preset's value. Exception: with `monochrome` in dark mode, `--accent` is `#9ca3af` and `--accent-dark` is `#d1d5db` because `#4b5563` is unreadable on a dark surface. `--accent-ink` is used for accent text on `--surface` and `--accent-soft`, while `--accent-dark` remains the hover fill under `--on-accent`.
+- **Accents:** `--accent` and `--accent-dark` keep each preset's value. Exception: with `monochrome` in dark mode, `--accent` is `#9ca3af`, `--accent-dark` is `#d1d5db`, and `--on-accent` is `#121212` because `#4b5563` is unreadable on a dark surface and white text is unreadable on `#9ca3af`/`#d1d5db`. `--accent-ink` is used for accent text on `--surface` and `--accent-soft`, while `--accent-dark` remains the hover fill under `--on-accent`.
 - **Soft fills:** In dark mode `--accent-soft`, `--success-soft`, and `--warning-soft` are `color-mix(in srgb, <color> 16%, var(--surface))` so every preset gets a matching tint.
 - **Maps:** Google Maps iframes are not recolored. Only their borders and placeholders use tokens.
 - **Hero photo:** `filter: brightness(0.85)` in dark. Primary text never sits on the photo.
@@ -147,6 +147,7 @@ Color mode is independent of the trip theme preset. `data-theme` picks the accen
 | `--line-strong` | `#b0b0b0` | `#6b6b6b` | Disabled, quiet affordances |
 | `--accent-ink` | `var(--accent-dark)` | `color-mix(in srgb, var(--accent) 55%, var(--ink))` | Accent text on surface/soft fills |
 | `--info` | `#006c9f` | `#5eb8e8` | Route and external-map links |
+| `--route-fg` | `var(--info)` | `var(--info)` | Route and external-map links (resets `harbour`'s `#2f5f98` in dark) |
 | `--success` | `#008a05` | `#5bc65f` | Completed/free state |
 | `--warning` | `#b35c00` | `#f0a04b` | Tags, planning notes |
 | `--on-ink` | `#ffffff` | `#121212` | Text on an Ink-filled control |

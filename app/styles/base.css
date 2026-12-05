@@ -116,6 +116,7 @@
     --accent-ink: color-mix(in srgb, var(--accent) 55%, var(--ink));
     --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
     --info: #5eb8e8;
+    --route-fg: var(--info);
     --success: #5bc65f;
     --success-soft: color-mix(in srgb, var(--success) 16%, var(--surface));
     --warning: #f0a04b;
@@ -146,6 +147,7 @@
   [data-color-mode="dark"][data-theme="monochrome"] {
     --accent: #9ca3af;
     --accent-dark: #d1d5db;
+    --on-accent: #121212;
   }
 
   [data-color-mode="dark"] .hero-media {
