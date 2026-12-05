@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -66,5 +66,32 @@ describe("dark palette", () => {
   it("keeps preset accents and lifts only monochrome", () => {
     expect(darkBlock).not.toMatch(/\[data-color-mode="dark"\]\s*\{[^}]*--accent:/);
     expect(darkBlock).toContain('[data-color-mode="dark"][data-theme="monochrome"]');
+  });
+});
+
+const ALLOWED_LITERALS = new Set(["#03c75a", "#2563eb", "#ffffff"]);
+const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g;
+
+describe("component stylesheets", () => {
+  it("use tokens instead of raw colors (brand dots excepted)", () => {
+    const offenders: string[] = [];
+    const files = readdirSync(STYLES).filter((f) => f.endsWith(".css") && f !== "base.css");
+    for (const file of files) {
+      read(file)
+        .split("\n")
+        .forEach((line, index) => {
+          for (const match of line.match(COLOR_LITERAL) ?? []) {
+            if (!ALLOWED_LITERALS.has(match.toLowerCase())) {
+              offenders.push(`${file}:${index + 1} ${match}`);
+            }
+          }
+        });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("never pairs Ink-filled backgrounds with the accent text color", () => {
+    const chat = read("chat.css");
+    expect(chat).not.toMatch(/background:\s*var\(--ink\);\s*color:\s*var\(--on-accent\)/);
   });
 });

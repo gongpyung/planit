@@ -117,7 +117,7 @@
     border: 0;
     border-bottom: 1px solid var(--line);
     border-radius: 0;
-    background: rgba(255, 255, 255, 0.96);
+    background: var(--surface-glass-strong);
     box-shadow: none;
     backdrop-filter: blur(8px);
   }
