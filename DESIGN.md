@@ -98,7 +98,7 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
 - Read this file before changing UI, DOM structure, CSS, visual copy, manifest colors, or print styles.
 - Update this file before adding a new token, component, state, breakpoint, or motion pattern.
 - Stack is Next.js 15 App Router, TypeScript, Supabase Postgres, and `@google/genai` with pure CSS (`app/globals.css`, `app/styles/*.css`). Do not add UI component libraries, Tailwind, CSS frameworks, or icon packages unless the user explicitly changes the architecture.
-- Keep trip data backward-compatible across imports and stored revisions (`coerceTrip` / `Trip` schema), keeping `airbnb` as the default theme and preserving the 6 legacy theme presets.
+- Keep trip data backward-compatible across imports and stored revisions (`coerceTrip` / `Trip` schema), keeping `airbnb` as the default theme and preserving the 6 legacy theme presets. Color mode (`data-color-mode`) is a separate axis from the trip theme preset (`data-theme`); never reuse one for the other.
 - Preserve day navigation/filters, stop selection/deep links, visited state, Google Maps links/iframes, mobile inline maps, and print output.
 
 ## 8. Multi-Trip, Auth & Pickle-Style AI Panel Extensions (v2)
@@ -121,3 +121,44 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
   - **Mobile Bottom-Sheet Modals & AI Drawer:** Modals (`Modal`, `StopDialog`, `TripDialog`, `ShareModal`, `PasscodeModal`) dock to the bottom on `≤720px` (`18px 18px 0 0` radius, `92dvh` max height, centered grab handle, safe-area wrapped footer). Mobile AI drawer locks body scroll while open (`<1280px`), uses `overscroll-behavior: contain`, and avoids auto-focusing the composer on coarse-pointer touch devices.
 
 - **Loading Skeleton (`PageSkeleton`, `ChatSkeleton`, `ShareListSkeleton`):** Initial/streaming route loads (`app/loading.tsx`, `app/share/[token]/loading.tsx`, and client retry fallback) render a 1:1 layout-matched `PageSkeleton` reusing `.utility-bar` (optional via `showUtilityBar`), `.trip-header__content` + `.hero-photo`, and the `.planner` grid (`.day-nav`, `.itinerary` with `.section-heading` / `.category-filter` / `.day-card` `.stop-row` placeholders, and `.map-panel`), so responsive breakpoints (`≤1180px`, `≤720px`, `≤430px`) match the live page and minimize layout shift. `ChatPanel` (`ChatSkeleton`: right-aligned user pill + left-aligned prose lines) and `ShareModal` (`ShareListSkeleton`: `.share-list` / `.share-item` rows) use matching inline skeletons instead of `"불러오는 중..."` text. All skeletons use Cloud (`#f2f2f2`, `var(--surface-muted)`) and Soft Cloud (`#f7f7f7`, `var(--surface-soft)`) `1.4s` shimmer, disable animation under `prefers-reduced-motion: reduce`, hide under `@media print`, and expose `role="status"`, `aria-live="polite"`, and a Korean `aria-label` (with decorative shapes marked `aria-hidden="true"`).
+
+## 9. Color Mode (Light / Dark)
+
+Color mode is independent of the trip theme preset. `data-theme` picks the accent preset per trip; `data-color-mode="light|dark"` on `<html>` picks the neutral palette. Both apply together.
+
+- **Control:** `ColorModeButton`, a 44px icon-only `tool-button` cycling `system` → `light` → `dark`. Icons: monitor (system), sun (light), moon (dark). `aria-label` and `title` read `테마: <현재> — 누르면 <다음>`. It is the last child of `.utility-bar__right` and also appears in `.shared-toolbar` above the header on the read-only share page. Hidden in print.
+- **Persistence:** `localStorage["planit:color-mode"]` holds `light` or `dark`; no key means `system`. An inline `<head>` script sets `data-color-mode` before first paint. In `system` mode the OS preference is followed live; other tabs sync via the `storage` event.
+- **Print:** Always light. All dark overrides live inside `@media screen`.
+- **Accents:** `--accent` and `--accent-dark` keep each preset's value. Exception: with `monochrome` in dark mode, `--accent` is `#9ca3af` and `--accent-dark` is `#d1d5db` because `#4b5563` is unreadable on a dark surface.
+- **Soft fills:** In dark mode `--accent-soft`, `--success-soft`, and `--warning-soft` are `color-mix(in srgb, <color> 16%, var(--surface))` so every preset gets a matching tint.
+- **Maps:** Google Maps iframes are not recolored. Only their borders and placeholders use tokens.
+- **Hero photo:** `filter: brightness(0.85)` in dark. Primary text never sits on the photo.
+- **Raw colors:** Component stylesheets use tokens only. Allowed literals: `#03c75a` (Naver dot), `#2563eb` (Google dot), `#ffffff` (text on those dots).
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--bg` | `#ffffff` | `#121212` | Page background |
+| `--surface` | `#ffffff` | `#1a1a1a` | Cards, header, modals |
+| `--surface-soft` | `#f7f7f7` | `#222222` | Subtle bands, inactive controls |
+| `--surface-muted` | `#f2f2f2` | `#2a2a2a` | Hover fills, pills, composer |
+| `--ink` | `#222222` | `#f2f2f2` | Main text |
+| `--muted` | `#717171` | `#a0a0a0` | Secondary text |
+| `--line` | `#dddddd` | `#3a3a3a` | Borders, dividers |
+| `--line-strong` | `#b0b0b0` | `#6b6b6b` | Disabled, quiet affordances |
+| `--info` | `#006c9f` | `#5eb8e8` | Route and external-map links |
+| `--success` | `#008a05` | `#5bc65f` | Completed/free state |
+| `--warning` | `#b35c00` | `#f0a04b` | Tags, planning notes |
+| `--on-ink` | `#ffffff` | `#121212` | Text on an Ink-filled control |
+| `--ink-hover` | `#000000` | `#ffffff` | Hover fill of an Ink-filled control |
+| `--ink-disabled` | `#d4d4d8` | `#4a4a4a` | Disabled Ink-filled control |
+| `--surface-hover` | `#e8e8eb` | `#34343a` | Chip/toggle hover on Cloud |
+| `--surface-focus` | `#ededf0` | `#2f2f33` | Composer focus fill |
+| `--surface-glass` | `rgba(255, 255, 255, 0.92)` | `rgba(26, 26, 26, 0.92)` | Frosted AI panel header |
+| `--surface-glass-strong` | `rgba(255, 255, 255, 0.96)` | `rgba(26, 26, 26, 0.96)` | Frosted mobile day rail |
+| `--line-soft` | `rgba(34, 34, 34, 0.08)` | `rgba(255, 255, 255, 0.1)` | Whisper borders in AI panel |
+| `--line-swatch` | `rgba(34, 34, 34, 0.15)` | `rgba(255, 255, 255, 0.3)` | Theme swatch outline |
+| `--overlay-modal` | `rgba(34, 34, 34, 0.44)` | `rgba(0, 0, 0, 0.6)` | Modal backdrop |
+| `--overlay-drawer` | `rgba(34, 34, 34, 0.36)` | `rgba(0, 0, 0, 0.55)` | AI drawer backdrop |
+| `--shadow-subtle` | `0 1px 2px rgba(34, 34, 34, 0.08)` | `0 1px 2px rgba(0, 0, 0, 0.4)` | Repeated cards, small circles |
+| `--shadow-toast` | 3-layer Ink stack (`.06/.1/.08`) | 3-layer black stack (`.4/.5/.4`) | Toast |
+| `--shadow-whisper` | `0 2px 10px rgba(34, 34, 34, 0.03)` | `0 2px 10px rgba(0, 0, 0, 0.3)` | HITL cards |

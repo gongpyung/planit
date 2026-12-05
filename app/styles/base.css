@@ -32,6 +32,22 @@
     0 2px 4px rgba(34, 34, 34, 0.08),
     0 8px 24px rgba(34, 34, 34, 0.12),
     0 24px 60px rgba(34, 34, 34, 0.1);
+  --on-ink: #ffffff;
+  --ink-hover: #000000;
+  --ink-disabled: #d4d4d8;
+  --surface-hover: #e8e8eb;
+  --surface-focus: #ededf0;
+  --surface-glass: rgba(255, 255, 255, 0.92);
+  --surface-glass-strong: rgba(255, 255, 255, 0.96);
+  --line-soft: rgba(34, 34, 34, 0.08);
+  --line-swatch: rgba(34, 34, 34, 0.15);
+  --overlay-modal: rgba(34, 34, 34, 0.44);
+  --overlay-drawer: rgba(34, 34, 34, 0.36);
+  --shadow-toast:
+    0 2px 6px rgba(34, 34, 34, 0.06),
+    0 12px 28px rgba(34, 34, 34, 0.1),
+    0 24px 48px rgba(34, 34, 34, 0.08);
+  --shadow-whisper: 0 2px 10px rgba(34, 34, 34, 0.03);
   --radius-control: 999px;
   --radius-card: 8px;
   --radius-panel: 18px;
@@ -83,6 +99,56 @@
   --accent: #4b5563;
   --accent-dark: #374151;
   --accent-soft: #f3f4f6;
+}
+
+@media screen {
+  [data-color-mode="dark"] {
+    color-scheme: dark;
+    --bg: #121212;
+    --surface: #1a1a1a;
+    --surface-soft: #222222;
+    --surface-muted: #2a2a2a;
+    --ink: #f2f2f2;
+    --muted: #a0a0a0;
+    --line: #3a3a3a;
+    --line-strong: #6b6b6b;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    --info: #5eb8e8;
+    --success: #5bc65f;
+    --success-soft: color-mix(in srgb, var(--success) 16%, var(--surface));
+    --warning: #f0a04b;
+    --warning-soft: color-mix(in srgb, var(--warning) 16%, var(--surface));
+    --on-ink: #121212;
+    --ink-hover: #ffffff;
+    --ink-disabled: #4a4a4a;
+    --surface-hover: #34343a;
+    --surface-focus: #2f2f33;
+    --surface-glass: rgba(26, 26, 26, 0.92);
+    --surface-glass-strong: rgba(26, 26, 26, 0.96);
+    --line-soft: rgba(255, 255, 255, 0.1);
+    --line-swatch: rgba(255, 255, 255, 0.3);
+    --overlay-modal: rgba(0, 0, 0, 0.6);
+    --overlay-drawer: rgba(0, 0, 0, 0.55);
+    --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-elevated:
+      0 2px 4px rgba(0, 0, 0, 0.4),
+      0 8px 24px rgba(0, 0, 0, 0.5),
+      0 24px 60px rgba(0, 0, 0, 0.4);
+    --shadow-toast:
+      0 2px 6px rgba(0, 0, 0, 0.4),
+      0 12px 28px rgba(0, 0, 0, 0.5),
+      0 24px 48px rgba(0, 0, 0, 0.4);
+    --shadow-whisper: 0 2px 10px rgba(0, 0, 0, 0.3);
+  }
+
+  [data-color-mode="dark"][data-theme="monochrome"] {
+    --accent: #9ca3af;
+    --accent-dark: #d1d5db;
+  }
+
+  [data-color-mode="dark"] .hero-media {
+    filter: brightness(0.85);
+  }
 }
 
 * {
