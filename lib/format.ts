@@ -224,10 +224,14 @@ export function relativeTime(iso: string): string {
   return `${Math.round(hours / 24)}일 전`;
 }
 
-export function safeHeroUrl(value: unknown): string {
+export function safeHttpUrl(
+  value: unknown,
+  options?: { maxLength?: number; rejectCssChars?: boolean },
+): string {
   if (typeof value !== "string") return "";
-  const trimmed = value.trim().slice(0, 600);
-  if (!trimmed || /["'()\\\r\n]/.test(trimmed)) return "";
+  const trimmed = value.trim().slice(0, options?.maxLength);
+  if (!trimmed) return "";
+  if (options?.rejectCssChars && /["'()\\\r\n]/.test(trimmed)) return "";
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
@@ -235,6 +239,10 @@ export function safeHeroUrl(value: unknown): string {
   } catch {
     return "";
   }
+}
+
+export function safeHeroUrl(value: unknown): string {
+  return safeHttpUrl(value, { maxLength: 600, rejectCssChars: true });
 }
 
 export function parseLocationHash(rawHash: string): {

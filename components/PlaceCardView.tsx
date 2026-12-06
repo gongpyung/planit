@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { safeHttpUrl } from "@/lib/format";
 import { googleSearchUrl } from "@/lib/maps";
 import type { PlaceCard, SourceRef } from "@/lib/types";
 import { Icon } from "./Icon";
@@ -18,19 +19,6 @@ const PROVIDER_LABELS: Record<SourceRef["provider"], string> = {
 
 const WEEKDAYS_KO = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
 const WEEKDAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-function safeExternalUrl(raw?: string): string {
-  if (!raw) return "";
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.toString();
-    }
-    return "";
-  } catch {
-    return "";
-  }
-}
 
 function sourceHostname(raw: string): string {
   try {
@@ -64,7 +52,7 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
   const validSources: Array<SourceRef & { safeUrl: string }> = [];
   const seenUrls = new Set<string>();
   for (const source of sources) {
-    const safeUrl = safeExternalUrl(source.url);
+    const safeUrl = safeHttpUrl(source.url);
     if (!safeUrl || seenUrls.has(safeUrl)) continue;
     seenUrls.add(safeUrl);
     validSources.push({ ...source, safeUrl });
@@ -123,7 +111,7 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
             <div className="place-list">
               {uniquePlaces.map((place, index) => {
                 const mapsUrl =
-                  safeExternalUrl(place.googleMapsUri) ||
+                  safeHttpUrl(place.googleMapsUri) ||
                   googleSearchUrl(place.address ? `${place.name} ${place.address}` : place.name);
                 const hoursSummary = summarizeHours(place.hours);
                 const statusNote =

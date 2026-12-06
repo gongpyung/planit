@@ -11,12 +11,13 @@ import {
   type SseEvent,
 } from "@/lib/ai/protocol";
 import { newId } from "@/lib/ids";
-import type { ChatMessage } from "@/lib/types";
+import { summarizeOpsNotice } from "@/lib/ops-catalog";
+import type { ChatMessage, Op, PatchProposal } from "@/lib/types";
 
 export { finalizePendingSteps, parseSseBuffer, upsertStep, type SseEvent };
 
 /** Error thrown when a chat mutation receives HTTP 401 after notifying onUnauthorized. */
-export class ChatUnauthorizedError extends Error {}
+class ChatUnauthorizedError extends Error {}
 
 async function readChatActionError(
   res: Response,
@@ -32,19 +33,44 @@ async function readChatActionError(
   return new Error(message);
 }
 
+export function resolveUndoableProposalId(
+  lastAppliedId: string | null,
+  messages: ChatMessage[],
+): string | null {
+  if (!lastAppliedId) return null;
+  return messages.find((m) => m.id === lastAppliedId && m.proposal?.status === "applied")?.id ?? null;
+}
+
 export function useAgentChat({
   tripId,
   isEditor,
   onUnauthorized,
+  onApplyOps,
+  onFlashStops,
+  onNotify,
 }: {
   tripId: string;
   isEditor: boolean;
   onUnauthorized?: () => void;
+  onApplyOps?: (
+    tripId: string,
+    ops: Op[],
+    options?: { label?: string; proposalMessageId?: string },
+  ) => Promise<{ applied: number; warnings: string[]; touchedStopIds: string[] }>;
+  onFlashStops?: (stopIds: string[]) => void;
+  onNotify?: (message: string, options?: { canUndo?: boolean; proposalMessageId?: string }) => void;
 }) {
   const [messagesByTrip, setMessagesByTrip] = useState<Record<string, ChatMessage[]>>({});
   const [loadingByTrip, setLoadingByTrip] = useState<Record<string, boolean>>({});
   const [streamingMsgIdByTrip, setStreamingMsgIdByTrip] = useState<Record<string, string | null>>({});
   const [errorByTrip, setErrorByTrip] = useState<Record<string, string>>({});
+
+  const [lastAppliedByTrip, setLastAppliedByTrip] = useState<Record<string, string | null>>({});
+  // A pending action stores the proposal ID for apply, or null for dismiss/clear.
+  const [pendingActions, setPendingActions] = useState<Record<string, string | null>>({});
+  const actionTrips = useRef(new Set<string>());
+  const visibleTrip = useRef("");
+  visibleTrip.current = tripId;
 
   const loadedTripsRef = useRef<Set<string>>(new Set());
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
@@ -60,6 +86,7 @@ export function useAgentChat({
     }
     controllersRef.current.clear();
     loadedTripsRef.current.clear();
+    setLastAppliedByTrip({});
     setMessagesByTrip({});
     setLoadingByTrip({});
     setStreamingMsgIdByTrip({});
@@ -272,77 +299,92 @@ export function useAgentChat({
     [isEditor, tripId],
   );
 
-  const dismissProposal = useCallback(
-    async (messageId: string) => {
-      if (!isEditor || !tripId) return;
-      const targetTripId = tripId;
-      try {
-        const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messageId, status: "dismissed" }),
-        });
-        if (!res.ok) {
-          throw await readChatActionError(
-            res,
-            "제안 상태를 변경하지 못했습니다.",
-            onUnauthorizedRef.current,
-          );
-        }
-        setMessagesByTrip((prev) => ({
-          ...prev,
-          [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
-            m.id === messageId && m.proposal
-              ? { ...m, proposal: { ...m.proposal, status: "dismissed" } }
-              : m,
-          ),
-        }));
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "제안 상태를 변경하지 못했습니다.";
-        setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
-        throw err instanceof Error ? err : new Error(message);
-      }
-    },
-    [isEditor, tripId],
-  );
-
-  const markProposalApplied = useCallback((targetTripId: string, messageId: string) => {
-    setMessagesByTrip((prev) => ({
-      ...prev,
-      [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
-        m.id === messageId && m.proposal
-          ? { ...m, proposal: { ...m.proposal, status: "applied" } }
-          : m,
-      ),
-    }));
+  const clearLastAppliedProposal = useCallback((targetTripId: string) => {
+    setLastAppliedByTrip((prev) => ({ ...prev, [targetTripId]: null }));
   }, []);
 
-  const clear = useCallback(async () => {
-    if (!isEditor || !tripId) return;
-    const targetTripId = tripId;
-    controllersRef.current.get(targetTripId)?.abort();
-    controllersRef.current.delete(targetTripId);
+  async function runChatAction(
+    applyingId: string | null,
+    fallback: string,
+    action: () => Promise<void>,
+  ) {
+    if (!isEditor || !tripId || actionTrips.current.has(tripId)) return;
+    actionTrips.current.add(tripId);
+    setPendingActions((prev) => ({ ...prev, [tripId]: applyingId }));
     try {
-      const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        throw await readChatActionError(
-          res,
-          "대화 내역을 비우지 못했습니다.",
-          onUnauthorizedRef.current,
-        );
-      }
-      setMessagesByTrip((prev) => ({ ...prev, [targetTripId]: [] }));
-      setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
+      await action();
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "대화 내역을 비우지 못했습니다.";
-      setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
-      throw err instanceof Error ? err : new Error(message);
+      const message = err instanceof Error ? err.message : fallback;
+      if (applyingId === null && !(err instanceof ChatUnauthorizedError)) {
+        setErrorByTrip((prev) => ({ ...prev, [tripId]: message }));
+      }
+      if (!(err instanceof ChatUnauthorizedError) && visibleTrip.current === tripId) {
+        onNotify?.(message);
+      }
+    } finally {
+      actionTrips.current.delete(tripId);
+      setPendingActions((prev) => {
+        const next = { ...prev };
+        delete next[tripId];
+        return next;
+      });
     }
-  }, [isEditor, tripId]);
+  }
+
+  function setProposalStatus(messageId: string, status: "applied" | "dismissed") {
+    setMessagesByTrip((prev) => ({
+      ...prev,
+      [tripId]: (prev[tripId] ?? []).map((m) =>
+        m.id === messageId && m.proposal ? { ...m, proposal: { ...m.proposal, status } } : m,
+      ),
+    }));
+  }
+
+  async function applyProposal(messageId: string, proposal: PatchProposal) {
+    if (!onApplyOps || proposal.status !== "pending") return;
+    await runChatAction(proposal.id, "일정에 반영하지 못했습니다.", async () => {
+      const result = await onApplyOps(tripId, proposal.ops, {
+        label: proposal.summary,
+        proposalMessageId: messageId,
+      });
+      setProposalStatus(messageId, "applied");
+      if (result.applied > 0) {
+        setLastAppliedByTrip((prev) => ({ ...prev, [tripId]: messageId }));
+      }
+      if (visibleTrip.current !== tripId) return;
+      onFlashStops?.(result.touchedStopIds);
+      const base = summarizeOpsNotice(proposal.ops, result.touchedStopIds);
+      const notice = result.warnings.length ? `${base.replace(/\.$/, "")} (${result.warnings[0]})` : base;
+      onNotify?.(notice, { canUndo: result.applied > 0, proposalMessageId: messageId });
+    });
+  }
+
+  async function dismissProposal(messageId: string) {
+    const fallback = "제안 상태를 변경하지 못했습니다.";
+    await runChatAction(null, fallback, async () => {
+      const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/chat`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId, status: "dismissed" }),
+      });
+      if (!res.ok) throw await readChatActionError(res, fallback, onUnauthorizedRef.current);
+      setProposalStatus(messageId, "dismissed");
+      if (visibleTrip.current === tripId) onNotify?.("제안을 건너뛰었습니다.");
+    });
+  }
+
+  async function clear() {
+    const fallback = "대화 내역을 비우지 못했습니다.";
+    await runChatAction(null, fallback, async () => {
+      controllersRef.current.get(tripId)?.abort();
+      controllersRef.current.delete(tripId);
+      const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/chat`, { method: "DELETE" });
+      if (!res.ok) throw await readChatActionError(res, fallback, onUnauthorizedRef.current);
+      setMessagesByTrip((prev) => ({ ...prev, [tripId]: [] }));
+      setErrorByTrip((prev) => ({ ...prev, [tripId]: "" }));
+      clearLastAppliedProposal(tripId);
+    });
+  }
 
   const stopStreaming = useCallback(() => {
     if (!tripId) return;
@@ -364,7 +406,11 @@ export function useAgentChat({
     sendMessage,
     stopStreaming,
     dismissProposal,
-    markProposalApplied,
+    applyProposal,
+    applyingProposalId: pendingActions[tripId] ?? null,
+    chatActionPending: Object.hasOwn(pendingActions, tripId),
+    undoableMessageId: resolveUndoableProposalId(lastAppliedByTrip[tripId] ?? null, messages),
+    clearLastAppliedProposal,
     clear,
   };
 }

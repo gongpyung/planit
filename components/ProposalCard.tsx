@@ -8,6 +8,7 @@ export type ProposalCardProps = {
   warnings?: string[];
   trip?: Trip | null;
   busy?: boolean;
+  applying?: boolean;
   readOnly?: boolean;
   onApply: () => void;
   onDismiss: () => void;
@@ -19,6 +20,7 @@ export function ProposalCard({
   warnings = [],
   trip,
   busy = false,
+  applying = busy,
   readOnly = false,
   onApply,
   onDismiss,
@@ -65,7 +67,7 @@ export function ProposalCard({
               disabled={busy}
               onClick={onApply}
             >
-              {busy ? "적용 중..." : "일정에 적용하기"}
+              {applying ? "적용 중..." : "일정에 적용하기"}
             </button>
             <button
               type="button"

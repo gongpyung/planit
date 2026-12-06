@@ -173,7 +173,7 @@ export function useTrips(initial?: InitialTripsState) {
   }, [isEditor, activeTrip?.id]);
 
   const handleApiError = useCallback(
-    async (res: Response, fallback: string): Promise<never> => {
+    async (res: Response, fallback: string, reportError = true): Promise<never> => {
       const data = await readJsonSafe<Record<string, unknown>>(res);
       if (res.status === 401) {
         setIsEditor(false);
@@ -183,7 +183,7 @@ export function useTrips(initial?: InitialTripsState) {
       }
       const message =
         typeof data?.error === "string" && data.error ? data.error : fallback;
-      setError(message);
+      if (reportError) setError(message);
       throw new Error(message);
     },
     [refreshTrips],
@@ -385,7 +385,10 @@ export function useTrips(initial?: InitialTripsState) {
             proposalMessageId: options?.proposalMessageId,
           }),
         });
-        if (!res.ok) return handleApiError(res, "일정을 반영하지 못했습니다.");
+        if (!res.ok) {
+          // Chat reports its own proposal errors, including session expiry.
+          return handleApiError(res, "일정을 반영하지 못했습니다.", !options?.proposalMessageId);
+        }
         const data = await readJsonSafe<{
           trip?: Trip;
           applied?: number;

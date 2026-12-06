@@ -39,12 +39,10 @@ import {
 } from "@/lib/format";
 import { newId } from "@/lib/ids";
 import { LABELS } from "@/lib/labels";
-import { summarizeOpsNotice } from "@/lib/ops-catalog";
 import type {
   ChecklistItem,
   ChecklistItemPatch,
   FlightLeg,
-  PatchProposal,
   Stop,
   TransportInfo,
   TravelMode,
@@ -52,7 +50,7 @@ import type {
   TripTab,
   TripTip,
 } from "@/lib/types";
-import { ChatUnauthorizedError, useAgentChat } from "@/lib/useAgentChat";
+import { useAgentChat } from "@/lib/useAgentChat";
 import {
   checklistCheckedKey,
   type InitialTripsState,
@@ -97,6 +95,8 @@ type ToastState = {
   id: number;
   message: string;
   canUndo?: boolean;
+  proposalMessageId?: string;
+  tripId?: string;
 } | null;
 
 export function HomeClient({ initial }: { initial: InitialTripsState }) {
@@ -151,7 +151,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-  const [applyingProposalId, setApplyingProposalId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
   const [hashReady, setHashReady] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -161,12 +160,14 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   const itineraryRef = useRef<HTMLElement>(null);
   const flashTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const activeTripIdRef = useRef<string | undefined>(undefined);
+  activeTripIdRef.current = activeTrip?.id;
 
   const showToast = useCallback(
-    (message: string, options?: { canUndo?: boolean }) => {
+    (message: string, options?: { canUndo?: boolean; proposalMessageId?: string }) => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       const id = Date.now();
-      setToast({ id, message, canUndo: options?.canUndo });
+      setToast({ id, message, ...options, tripId: activeTripIdRef.current });
       toastTimerRef.current = window.setTimeout(() => {
         setToast((prev) => (prev?.id === id ? null : prev));
       }, 4500);
@@ -179,14 +180,25 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     showToast("편집 세션이 만료되었습니다. 다시 잠금 해제해 주세요.");
   }, [markUnauthorized, showToast]);
 
+  const flashStops = useCallback((stopIds: string[]) => {
+    if (stopIds.length === 0) return;
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    setFlashingStopIds(stopIds);
+    flashTimerRef.current = window.setTimeout(() => {
+      setFlashingStopIds([]);
+    }, 1800);
+  }, []);
+
+  const isReadOnlyTrip = Boolean(activeTrip && isPastTrip(activeTrip));
+  const canEditTrip = isEditor && !isReadOnlyTrip;
   const chat = useAgentChat({
     tripId: activeTrip?.id ?? "",
     isEditor,
     onUnauthorized: handleChatUnauthorized,
+    onApplyOps: canEditTrip && !busy ? applyOps : undefined,
+    onFlashStops: flashStops,
+    onNotify: showToast,
   });
-
-  const isReadOnlyTrip = Boolean(activeTrip && isPastTrip(activeTrip));
-  const canEditTrip = isEditor && !isReadOnlyTrip;
   const effectiveChatOpen = chatOpen && isEditor;
 
   useEffect(() => {
@@ -206,14 +218,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     }
   }, [canEditTrip]);
 
-  const flashStops = useCallback((stopIds: string[]) => {
-    if (stopIds.length === 0) return;
-    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
-    setFlashingStopIds(stopIds);
-    flashTimerRef.current = window.setTimeout(() => {
-      setFlashingStopIds([]);
-    }, 1800);
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -436,10 +440,18 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     setChatOpen(true);
   }
 
+  async function applyManualOps(...args: Parameters<typeof applyOps>) {
+    if (chat.applyingProposalId) throw new Error("일정 변경을 처리 중입니다.");
+    const result = await applyOps(...args);
+    if (result.applied > 0) chat.clearLastAppliedProposal(args[0]);
+    return result;
+  }
+
   async function handleUndo() {
-    if (!activeTrip || !canEditTrip) return;
+    if (!activeTrip || !canEditTrip || busy || chat.chatActionPending) return;
     try {
       const result = await undo(activeTrip.id);
+      chat.clearLastAppliedProposal(activeTrip.id);
       flashStops(result.touchedStopIds);
       showToast(`‘${result.label}’ 작업을 되돌렸습니다.`);
     } catch (err) {
@@ -458,7 +470,9 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   async function handleUpdateTrip(values: TripFormValues) {
     if (!activeTrip || !canEditTrip) return;
+    if (chat.applyingProposalId) throw new Error("일정 변경을 처리 중입니다.");
     await updateTripMeta(activeTrip.id, values);
+    chat.clearLastAppliedProposal(activeTrip.id);
     showToast("여행 정보를 저장했습니다.", { canUndo: true });
   }
 
@@ -502,7 +516,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     const nextDate =
       lastDate && isIsoDate(lastDate) ? addDays(lastDate, 1) : toIso(new Date());
     try {
-      const result = await applyOps(
+      const result = await applyManualOps(
         activeTrip.id,
         [
           {
@@ -542,7 +556,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       message: `${dayIndex + 1}일 (${monthDay(day.date)} ${day.title})을 삭제할까요? 포함된 장소 ${day.stops.length}개도 함께 삭제됩니다.`,
       confirmLabel: "삭제",
       onConfirm: async () => {
-        await applyOps(activeTrip.id, [{ op: "delete_day", dayId }], {
+        await applyManualOps(activeTrip.id, [{ op: "delete_day", dayId }], {
           label: `${dayIndex + 1}일 삭제`,
         });
         showToast(`${dayIndex + 1}일 일정을 삭제했습니다.`, { canUndo: true });
@@ -553,7 +567,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   async function handleChangeTravelMode(dayId: string, travelMode: TravelMode) {
     if (!activeTrip || !canEditTrip) return;
     try {
-      await applyOps(
+      await applyManualOps(
         activeTrip.id,
         [{ op: "set_travel_mode", dayId, travelMode }],
         { label: "이동 수단 변경" },
@@ -568,7 +582,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip || !stopDialog.open) return;
 
     if (stopDialog.mode === "add") {
-      const result = await applyOps(
+      const result = await applyManualOps(
         activeTrip.id,
         [
           {
@@ -584,7 +598,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       return;
     }
 
-    const result = await applyOps(
+    const result = await applyManualOps(
       activeTrip.id,
       [
         {
@@ -609,7 +623,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       message: `‘${stop.name}’ 장소를 일정에서 삭제할까요?`,
       confirmLabel: "삭제",
       onConfirm: async () => {
-        await applyOps(
+        await applyManualOps(
           activeTrip.id,
           [{ op: "delete_stop", dayId, stopId: stop.id }],
           { label: `${stop.name} 삭제` },
@@ -623,7 +637,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
     const { dayId, stop, stopIndex } = stopDialog;
     const toIndex = direction === "up" ? stopIndex - 1 : stopIndex + 1;
-    const result = await applyOps(
+    const result = await applyManualOps(
       activeTrip.id,
       [{ op: "move_stop", dayId, stopId: stop.id, toIndex }],
       { label: `${stop.name} 순서 이동` },
@@ -636,7 +650,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip || !flightDialog.open) return;
 
     if (flightDialog.mode === "add") {
-      await applyOps(
+      await applyManualOps(
         activeTrip.id,
         [{ op: "add_flight", flight: { id: newId("flight"), ...values } }],
         { label: "항공편 추가" },
@@ -645,7 +659,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       return;
     }
 
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "update_flight", flightId: flightDialog.flight.id, patch: values }],
       { label: "항공편 수정" },
@@ -657,7 +671,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip || !flightDialog.open || flightDialog.mode !== "edit") {
       return;
     }
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "delete_flight", flightId: flightDialog.flight.id }],
       { label: "항공편 삭제" },
@@ -667,7 +681,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   async function handleSaveHotel(values: HotelFormValues) {
     if (!activeTrip || !canEditTrip) return;
-    await applyOps(activeTrip.id, [{ op: "set_hotel", patch: values }], {
+    await applyManualOps(activeTrip.id, [{ op: "set_hotel", patch: values }], {
       label: "숙소 정보 수정",
     });
     showToast("숙소 정보를 수정했습니다.", { canUndo: true });
@@ -677,7 +691,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip || !transportDialog.open) return;
 
     if (transportDialog.mode === "add") {
-      await applyOps(
+      await applyManualOps(
         activeTrip.id,
         [{ op: "add_transport", transport: { id: newId("transport"), ...values } }],
         { label: `${values.title} 추가` },
@@ -686,7 +700,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       return;
     }
 
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [
         {
@@ -709,7 +723,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     ) {
       return;
     }
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "delete_transport", transportId: transportDialog.transport.id }],
       { label: `${transportDialog.transport.title} 삭제` },
@@ -721,7 +735,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip || !tipDialog.open) return;
 
     if (tipDialog.mode === "add") {
-      await applyOps(
+      await applyManualOps(
         activeTrip.id,
         [{ op: "add_tip", tip: { id: newId("tip"), ...values } }],
         { label: `${values.title} 팁 추가` },
@@ -730,7 +744,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       return;
     }
 
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "update_tip", tipId: tipDialog.tip.id, patch: values }],
       { label: `${values.title} 팁 수정` },
@@ -742,7 +756,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip || !tipDialog.open || tipDialog.mode !== "edit") {
       return;
     }
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "delete_tip", tipId: tipDialog.tip.id }],
       { label: `${tipDialog.tip.title} 팁 삭제` },
@@ -757,7 +771,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   async function handleAddChecklistItem(item: Omit<ChecklistItem, "id">) {
     if (!activeTrip || !canEditTrip) return;
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "add_checklist_item", item: { id: newId("check"), ...item } }],
       { label: "체크리스트 항목 추가" },
@@ -767,7 +781,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   async function handleUpdateChecklistItem(itemId: string, patch: ChecklistItemPatch) {
     if (!activeTrip || !canEditTrip) return;
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "update_checklist_item", itemId, patch }],
       { label: "체크리스트 항목 수정" },
@@ -777,58 +791,12 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   async function handleDeleteChecklistItem(itemId: string) {
     if (!activeTrip || !canEditTrip) return;
-    await applyOps(
+    await applyManualOps(
       activeTrip.id,
       [{ op: "delete_checklist_item", itemId }],
       { label: "체크리스트 항목 삭제" },
     );
     showToast("체크리스트 항목을 삭제했습니다.", { canUndo: true });
-  }
-
-  async function handleApplyProposal(messageId: string, proposal: PatchProposal) {
-    if (!activeTrip || !canEditTrip) return;
-    setApplyingProposalId(proposal.id);
-    try {
-      const result = await applyOps(activeTrip.id, proposal.ops, {
-        label: proposal.summary,
-        proposalMessageId: messageId,
-      });
-      chat.markProposalApplied(activeTrip.id, messageId);
-      flashStops(result.touchedStopIds);
-
-      const noticeBase = summarizeOpsNotice(proposal.ops, result.touchedStopIds);
-
-      const notice =
-        result.warnings.length > 0
-          ? `${noticeBase.replace(/\.$/, "")} (${result.warnings[0]})`
-          : noticeBase;
-      showToast(notice, { canUndo: result.applied > 0 });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "일정에 반영하지 못했습니다.");
-    } finally {
-      setApplyingProposalId(null);
-    }
-  }
-
-  async function handleClearChat() {
-    try {
-      await chat.clear();
-    } catch (err) {
-      if (!(err instanceof ChatUnauthorizedError)) {
-        showToast(err instanceof Error ? err.message : "대화 내역을 비우지 못했습니다.");
-      }
-    }
-  }
-
-  async function handleDismissProposal(messageId: string) {
-    try {
-      await chat.dismissProposal(messageId);
-      showToast("제안을 건너뛰었습니다.");
-    } catch (err) {
-      if (!(err instanceof ChatUnauthorizedError)) {
-        showToast(err instanceof Error ? err.message : "제안 상태를 변경하지 못했습니다.");
-      }
-    }
   }
 
   async function handleToggleVisited(dayId: string, stopId: string) {
@@ -1063,15 +1031,17 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         loading={chat.loading}
         streaming={chat.streaming}
         streamingMessageId={chat.streamingMessageId}
-        applyingProposalId={applyingProposalId}
+        applyingProposalId={chat.applyingProposalId}
+        proposalActionsDisabled={busy || chat.chatActionPending}
+        undoableMessageId={canEditTrip && canUndo ? chat.undoableMessageId : null}
         error={chat.error}
         onOpen={handleOpenChatFromFab}
         onClose={() => setChatOpen(false)}
         onSend={chat.sendMessage}
         onStop={chat.stopStreaming}
-        onClear={handleClearChat}
-        onApplyProposal={handleApplyProposal}
-        onDismissProposal={handleDismissProposal}
+        onClear={chat.clear}
+        onApplyProposal={chat.applyProposal}
+        onDismissProposal={chat.dismissProposal}
         onUndo={canEditTrip && canUndo ? handleUndo : undefined}
       />
 
@@ -1199,10 +1169,12 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       {toast ? (
         <div className="toast" role="status" aria-live="polite">
           <span>{toast.message}</span>
-          {toast.canUndo && canEditTrip && canUndo ? (
+          {toast.canUndo && toast.tripId === activeTrip?.id && canEditTrip && canUndo &&
+          (!toast.proposalMessageId || toast.proposalMessageId === chat.undoableMessageId) ? (
             <button
               type="button"
               className="toast__action"
+              disabled={busy || chat.chatActionPending}
               onClick={() => {
                 setToast(null);
                 void handleUndo();

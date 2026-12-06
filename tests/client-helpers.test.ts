@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseLocationHash } from "@/lib/format";
-import type { Trip } from "@/lib/types";
-import { finalizePendingSteps, parseSseBuffer, upsertStep } from "@/lib/useAgentChat";
+import type { ChatMessage, Trip } from "@/lib/types";
+import { finalizePendingSteps, parseSseBuffer, resolveUndoableProposalId, upsertStep } from "@/lib/useAgentChat";
 import {
   checklistCheckedKey,
   findTouchedStopIds,
@@ -59,6 +59,18 @@ const sampleTrip: Trip = {
 describe("client helpers", () => {
   afterEach(() => {
     delete (globalThis as { window?: unknown }).window;
+  });
+
+  it("offers undo only to the tracked message with an applied proposal", () => {
+    const messages: ChatMessage[] = ["m1", "m2", "pending"].map((id) => ({
+      id, role: "assistant", content: "", createdAt: "2026-12-06T00:00:00Z",
+      proposal: { id: `p-${id}`, summary: id, ops: [], status: id === "pending" ? "pending" : "applied" },
+    }));
+    expect(resolveUndoableProposalId("m2", messages)).toBe("m2");
+    expect(resolveUndoableProposalId("m1", messages)).toBe("m1");
+    expect(resolveUndoableProposalId(null, messages)).toBeNull();
+    expect(resolveUndoableProposalId("missing", messages)).toBeNull();
+    expect(resolveUndoableProposalId("pending", messages)).toBeNull();
   });
 
   it("parses deep-link hashes and recovers safely from malformed URI encoding", () => {

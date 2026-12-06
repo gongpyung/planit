@@ -20,6 +20,8 @@ export type ChatPanelProps = {
   streaming?: boolean;
   streamingMessageId?: string | null;
   applyingProposalId?: string | null;
+  proposalActionsDisabled?: boolean;
+  undoableMessageId?: string | null;
   error?: string;
   onOpen: () => void;
   onClose: () => void;
@@ -53,6 +55,8 @@ export function ChatPanel({
   streaming = false,
   streamingMessageId = null,
   applyingProposalId = null,
+  proposalActionsDisabled = false,
+  undoableMessageId = null,
   error = "",
   onOpen,
   onClose,
@@ -192,7 +196,7 @@ export function ChatPanel({
             <button
               type="button"
               className="chat-panel__icon-btn"
-              disabled={streaming || messages.length === 0}
+              disabled={streaming || proposalActionsDisabled || messages.length === 0}
               onClick={() => void onClear()}
               aria-label="대화 지우기"
               title="새 대화"
@@ -304,11 +308,12 @@ export function ChatPanel({
                       proposal={message.proposal}
                       warnings={message.warnings}
                       trip={trip}
-                      busy={applyingProposalId === message.proposal.id}
+                      applying={applyingProposalId === message.proposal.id}
+                      busy={proposalActionsDisabled || Boolean(applyingProposalId)}
                       readOnly={readOnly}
                       onApply={() => void onApplyProposal(message.id, message.proposal!)}
                       onDismiss={() => void onDismissProposal(message.id)}
-                      onUndo={onUndo}
+                      onUndo={message.id === undoableMessageId ? onUndo : undefined}
                     />
                   ) : message.role === "assistant" && message.warnings?.length ? (
                     message.warnings.map((warning, idx) => (
