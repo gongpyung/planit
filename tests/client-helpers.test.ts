@@ -3,9 +3,11 @@ import { parseLocationHash } from "@/lib/format";
 import type { Trip } from "@/lib/types";
 import { finalizePendingSteps, parseSseBuffer, upsertStep } from "@/lib/useAgentChat";
 import {
+  checklistCheckedKey,
   findTouchedStopIds,
   readLocalVisited,
   visitedLocalKey,
+  visitedStopKey,
   writeLocalVisited,
 } from "@/lib/useTrips";
 
@@ -139,6 +141,16 @@ describe("client helpers", () => {
     writeLocalVisited("trip-1", ["d1:s1"]);
     expect(store.get(visitedLocalKey("trip-1"))).toBe('["d1:s1"]');
     expect(readLocalVisited("trip-1")).toEqual(["d1:s1"]);
+  });
+
+  it("builds checklist visited keys under chk: prefix without colliding with stop keys", () => {
+    expect(checklistCheckedKey("sp-ck-1")).toBe("chk:sp-ck-1");
+    expect(checklistCheckedKey("sp-ck-1")).not.toBe(
+      visitedStopKey("sp-d1", "sp-d1-s1"),
+    );
+    expect(checklistCheckedKey("sp-d1:sp-d1-s1")).not.toBe(
+      visitedStopKey("sp-d1", "sp-d1-s1"),
+    );
   });
 
   it("marks running steps as skipped on error/abort and drops empty assistant placeholders", () => {

@@ -3,14 +3,20 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DayChips } from "@/components/CategoryFilter";
+import { ChecklistView } from "@/components/ChecklistView";
+import { ColorModeButton } from "@/components/ColorModeButton";
 import { DayNav } from "@/components/DayNav";
 import { ItineraryList } from "@/components/ItineraryList";
 import { MapPanel } from "@/components/MapPanel";
+import { SummaryView } from "@/components/SummaryView";
+import { TipsView } from "@/components/TipsView";
 import { TripHeader } from "@/components/TripHeader";
-import { ColorModeButton } from "@/components/ColorModeButton";
+import { TripTabs } from "@/components/TripTabs";
+import { defaultTabForTrip } from "@/lib/format";
 import { LABELS } from "@/lib/labels";
-import type { Trip } from "@/lib/types";
+import type { Trip, TripTab } from "@/lib/types";
 import {
+  checklistCheckedKey,
   readLocalVisited,
   visitedStopKey,
   writeLocalVisited,
@@ -24,6 +30,9 @@ export function SharedTripClient({
   initialError?: string;
 }) {
   const trip = initialTrip;
+  const [activeTab, setActiveTab] = useState<TripTab>(() =>
+    initialTrip ? defaultTabForTrip(initialTrip) : "summary",
+  );
   const [activeDay, setActiveDay] = useState("all");
   const [selectedStop, setSelectedStop] = useState<{ dayId: string; stopId: string } | null>(
     null,
@@ -64,6 +73,13 @@ export function SharedTripClient({
     [resolvedDay, selectedStop],
   );
 
+  function handleSelectTab(tab: TripTab) {
+    setActiveTab(tab);
+    if (tab !== "itinerary") {
+      setInlineMapStop(null);
+    }
+  }
+
   function handleSelectDay(dayId: string, scrollIntoView = false) {
     setActiveDay(dayId);
     if (dayId !== "all" && resolvedDay && resolvedDay.id !== dayId) {
@@ -79,9 +95,8 @@ export function SharedTripClient({
     }
   }
 
-  function handleToggleVisited(dayId: string, stopId: string) {
+  function toggleLocalEntry(key: string) {
     if (!trip) return;
-    const key = visitedStopKey(dayId, stopId);
     setVisited((prev) => {
       const next = prev.includes(key)
         ? prev.filter((item) => item !== key)
@@ -89,6 +104,14 @@ export function SharedTripClient({
       writeLocalVisited(trip.id, next);
       return next;
     });
+  }
+
+  function handleToggleVisited(dayId: string, stopId: string) {
+    toggleLocalEntry(visitedStopKey(dayId, stopId));
+  }
+
+  function handleToggleChecklistItem(itemId: string) {
+    toggleLocalEntry(checklistCheckedKey(itemId));
   }
 
   if (!trip) {
@@ -107,75 +130,116 @@ export function SharedTripClient({
     );
   }
 
+  const checklistItems = trip.checklist ?? [];
+  const visitedSet = new Set(visited);
+  const checkedChecklistIds = checklistItems
+    .filter((item) => visitedSet.has(checklistCheckedKey(item.id)))
+    .map((item) => item.id);
+  const checklistProgress = {
+    done: checkedChecklistIds.length,
+    total: checklistItems.length,
+  };
+
   return (
     <div className="app-shell">
       <div className="shared-toolbar">
         <ColorModeButton />
       </div>
       <TripHeader trip={trip} />
+      <TripTabs
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        checklistProgress={checklistProgress}
+      />
 
-      <main className="planner">
-        <DayNav
-          days={trip.days}
-          activeDay={effectiveActiveDay}
-          onSelectDay={handleSelectDay}
+      {activeTab === "summary" ? (
+        <SummaryView
+          trip={trip}
+          isEditor={false}
+          checklistDone={checklistProgress.done}
+          checklistTotal={checklistProgress.total}
+          onGoTab={handleSelectTab}
         />
+      ) : null}
 
-        <section ref={itineraryRef} className="itinerary" aria-label="공유 세부 일정">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">{LABELS.itineraryEyebrow}</p>
-              <h2>{LABELS.itineraryHeading}</h2>
-            </div>
-            {effectiveActiveDay !== "all" ? (
-              <div className="section-heading__actions">
-                <button
-                  type="button"
-                  className="compact-link"
-                  onClick={() => handleSelectDay("all")}
-                >
-                  전체 보기
-                </button>
+      {activeTab === "itinerary" ? (
+        <main className="planner">
+          <DayNav
+            days={trip.days}
+            activeDay={effectiveActiveDay}
+            onSelectDay={handleSelectDay}
+          />
+
+          <section ref={itineraryRef} className="itinerary" aria-label="공유 세부 일정">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">{LABELS.itineraryEyebrow}</p>
+                <h2>{LABELS.itineraryHeading}</h2>
               </div>
-            ) : null}
-          </div>
+              {effectiveActiveDay !== "all" ? (
+                <div className="section-heading__actions">
+                  <button
+                    type="button"
+                    className="compact-link"
+                    onClick={() => handleSelectDay("all")}
+                  >
+                    전체 보기
+                  </button>
+                </div>
+              ) : null}
+            </div>
 
-          <DayChips
-            days={trip.days}
-            activeDay={effectiveActiveDay}
-            onSelectDay={(dayId) => handleSelectDay(dayId, true)}
-          />
+            <DayChips
+              days={trip.days}
+              activeDay={effectiveActiveDay}
+              onSelectDay={(dayId) => handleSelectDay(dayId, true)}
+            />
 
-          <ItineraryList
-            days={trip.days}
-            hotel={trip.hotel}
-            activeDay={effectiveActiveDay}
-            selectedStop={
-              resolvedDay && resolvedStop
-                ? { dayId: resolvedDay.id, stopId: resolvedStop.id }
-                : null
-            }
-            inlineMapStop={inlineMapStop}
-            visited={visited}
-            isEditor={false}
-            onSelectStop={(dayId, stopId) => {
-              setSelectedStop({ dayId, stopId });
-              const isMobile =
-                typeof window !== "undefined" &&
-                Boolean(window.matchMedia?.("(max-width: 720px)").matches);
-              setInlineMapStop((prev) =>
-                isMobile && prev?.dayId === dayId && prev?.stopId === stopId
-                  ? null
-                  : { dayId, stopId },
-              );
-            }}
-            onCloseInlineMap={() => setInlineMapStop(null)}
-            onToggleVisited={handleToggleVisited}
-          />
-        </section>
+            <ItineraryList
+              days={trip.days}
+              hotel={trip.hotel}
+              activeDay={effectiveActiveDay}
+              selectedStop={
+                resolvedDay && resolvedStop
+                  ? { dayId: resolvedDay.id, stopId: resolvedStop.id }
+                  : null
+              }
+              inlineMapStop={inlineMapStop}
+              visited={visited}
+              isEditor={false}
+              onSelectStop={(dayId, stopId) => {
+                setSelectedStop({ dayId, stopId });
+                const isMobile =
+                  typeof window !== "undefined" &&
+                  Boolean(window.matchMedia?.("(max-width: 720px)").matches);
+                setInlineMapStop((prev) =>
+                  isMobile && prev?.dayId === dayId && prev?.stopId === stopId
+                    ? null
+                    : { dayId, stopId },
+                );
+              }}
+              onCloseInlineMap={() => setInlineMapStop(null)}
+              onToggleVisited={handleToggleVisited}
+            />
+          </section>
 
-        <MapPanel hotel={trip.hotel} day={resolvedDay} stop={resolvedStop} />
-      </main>
+          <MapPanel hotel={trip.hotel} day={resolvedDay} stop={resolvedStop} />
+        </main>
+      ) : null}
+
+      {activeTab === "tips" ? (
+        <TipsView tips={trip.tips ?? []} isEditor={false} />
+      ) : null}
+
+      {activeTab === "checklist" ? (
+        <ChecklistView
+          items={checklistItems}
+          checkedIds={checkedChecklistIds}
+          isEditor={false}
+          isSyncedToDb={false}
+          onToggleItem={handleToggleChecklistItem}
+        />
+      ) : null}
     </div>
   );
 }

@@ -14,6 +14,10 @@ export function visitedStopKey(dayId: string, stopId: string): string {
   return `${dayId}:${stopId}`;
 }
 
+export function checklistCheckedKey(itemId: string): string {
+  return `chk:${itemId}`;
+}
+
 export function readLocalVisited(tripId: string): string[] | null {
   if (typeof window === "undefined" || !tripId) return null;
   try {
@@ -451,11 +455,14 @@ export function useTrips(initial?: InitialTripsState) {
     [isEditor, localVisitedByTrip],
   );
 
-  const toggleVisited = useCallback(
-    async (tripId: string, dayId: string, stopId: string): Promise<void> => {
+  const toggleVisitedEntry = useCallback(
+    async (
+      tripId: string,
+      key: string,
+      errorMessage = "방문 체크를 저장하지 못했습니다.",
+    ): Promise<void> => {
       const trip = tripsRef.current.find((t) => t.id === tripId);
       if (!trip) return;
-      const key = visitedStopKey(dayId, stopId);
 
       if (!isEditor) {
         const base = localVisitedByTrip[tripId] ?? readLocalVisited(tripId) ?? trip.visited;
@@ -486,7 +493,7 @@ export function useTrips(initial?: InitialTripsState) {
           setTrips((prev) =>
             prev.map((t) => (t.id === tripId ? { ...t, visited: prevVisited } : t)),
           );
-          await handleApiError(res, "방문 체크를 저장하지 못했습니다.");
+          await handleApiError(res, errorMessage);
           return;
         }
         const data = await readJsonSafe<{ trip?: Trip }>(res);
@@ -501,6 +508,22 @@ export function useTrips(initial?: InitialTripsState) {
       }
     },
     [handleApiError, isEditor, localVisitedByTrip],
+  );
+
+  const toggleVisited = useCallback(
+    async (tripId: string, dayId: string, stopId: string): Promise<void> =>
+      toggleVisitedEntry(tripId, visitedStopKey(dayId, stopId)),
+    [toggleVisitedEntry],
+  );
+
+  const toggleChecklistItem = useCallback(
+    async (tripId: string, itemId: string): Promise<void> =>
+      toggleVisitedEntry(
+        tripId,
+        checklistCheckedKey(itemId),
+        "체크 상태를 저장하지 못했습니다.",
+      ),
+    [toggleVisitedEntry],
   );
 
   const canUndo = activeTrip ? (undoCounts[activeTrip.id] ?? 0) > 0 : false;
@@ -530,5 +553,6 @@ export function useTrips(initial?: InitialTripsState) {
     undo,
     getVisited,
     toggleVisited,
+    toggleChecklistItem,
   };
 }
