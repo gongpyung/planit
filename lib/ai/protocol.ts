@@ -107,7 +107,7 @@ export function upsertStep(steps: AgentStep[] | undefined, incoming: AgentStep):
 
 export function hasAssistantContent(msg: ChatMessage): boolean {
   return Boolean(
-    msg.content ||
+    msg.content.trim() ||
       msg.steps?.some((s) => s.id !== "client-analyze") ||
       msg.sources?.length ||
       msg.places?.length ||
@@ -149,13 +149,20 @@ function mergeWarnings(existing: string[] | undefined, incoming: string[]): stri
   return out;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 export function resolveNextAssistantId(currentId: string, sse: SseEvent): string {
-  if (
-    (sse.event === "clarification" || sse.event === "proposal" || sse.event === "done") &&
-    sse.data &&
-    typeof sse.data === "object"
-  ) {
-    const candidate = (sse.data as { messageId?: unknown }).messageId;
+  if (!isPlainObject(sse.data)) return currentId;
+  if (sse.event === "clarification" && !isPlainObject(sse.data.clarification)) {
+    return currentId;
+  }
+  if (sse.event === "proposal" && !isPlainObject(sse.data.proposal)) {
+    return currentId;
+  }
+  if (sse.event === "clarification" || sse.event === "proposal" || sse.event === "done") {
+    const candidate = sse.data.messageId;
     if (typeof candidate === "string" && candidate) {
       return candidate;
     }
@@ -164,8 +171,8 @@ export function resolveNextAssistantId(currentId: string, sse: SseEvent): string
 }
 
 export function reduceStreamingTurn(state: StreamingTurnState, sse: SseEvent): StreamingTurnState {
-  if (!sse.data || typeof sse.data !== "object") return state;
-  const payload = sse.data as Record<string, unknown>;
+  if (!isPlainObject(sse.data)) return state;
+  const payload = sse.data;
   const targetId = state.assistantId;
 
   const updateAssistant = (
@@ -228,7 +235,9 @@ export function reduceStreamingTurn(state: StreamingTurnState, sse: SseEvent): S
       };
     }
     case "clarification": {
-      const clarification = payload.clarification as ClarificationRequest | undefined;
+      const raw = payload.clarification;
+      if (!isPlainObject(raw)) return state;
+      const clarification = raw as unknown as ClarificationRequest;
       const nextId = resolveNextAssistantId(targetId, sse);
       return {
         ...state,
@@ -237,7 +246,9 @@ export function reduceStreamingTurn(state: StreamingTurnState, sse: SseEvent): S
       };
     }
     case "proposal": {
-      const proposal = payload.proposal as PatchProposal | undefined;
+      const raw = payload.proposal;
+      if (!isPlainObject(raw)) return state;
+      const proposal = raw as unknown as PatchProposal;
       const incomingWarnings = Array.isArray(payload.warnings)
         ? payload.warnings.filter((w): w is string => typeof w === "string")
         : [];
@@ -277,7 +288,7 @@ export function reduceStreamingTurn(state: StreamingTurnState, sse: SseEvent): S
           ...(finalWarnings && finalWarnings.length > 0
             ? { warnings: mergeWarnings(m.warnings, finalWarnings) }
             : {}),
-          content: m.content || finalContent || "",
+          content: m.content.trim() ? m.content : finalContent || "",
         })),
       };
     }
@@ -310,8 +321,8 @@ export function completeStreamingTurn(
   return {
     ...state,
     messages: state.messages.map((m) => {
-      if (m.id !== state.assistantId || m.content) return m;
-      if (!hasAssistantContent(m) && !m.clarification && !m.proposal) return m;
+      if (m.id !== state.assistantId || m.content.trim()) return m;
+      if (!hasAssistantContent(m)) return m;
       return { ...m, content: resolveAssistantFallbackContent(m) };
     }),
   };

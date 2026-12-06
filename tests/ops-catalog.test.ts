@@ -1,8 +1,8 @@
 import { Type } from "@google/genai";
 import { describe, expect, it } from "vitest";
 import { normalizeOps, OP_LIMITS } from "@/lib/ops";
+import { buildPatchToolDeclaration } from "@/lib/ai/tools";
 import {
-  buildPatchToolDeclaration,
   describeOp,
   OP_NAMES,
   summarizeOpsNotice,

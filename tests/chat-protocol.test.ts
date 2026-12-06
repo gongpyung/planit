@@ -6,6 +6,7 @@ import {
   parseSseBuffer,
   reduceStreamingTurn,
   resolveAssistantFallbackContent,
+  resolveNextAssistantId,
   type StreamingTurnState,
 } from "@/lib/ai/protocol";
 import type { ChatMessage } from "@/lib/types";
@@ -125,5 +126,105 @@ describe("chat stream protocol & state machine", () => {
     withStep = completeStreamingTurn(withStep, { aborted: true });
     expect(withStep.messages).toHaveLength(2);
     expect(withStep.messages[1].steps?.[0].status).toBe("skipped");
+  });
+
+  it("treats whitespace-only delta as empty and resolves fallback or done content", () => {
+    let proposalState = makeInitialState();
+    proposalState = reduceStreamingTurn(proposalState, {
+      event: "delta",
+      data: { text: "\n  " },
+    });
+    proposalState = reduceStreamingTurn(proposalState, {
+      event: "proposal",
+      data: {
+        messageId: "msg-srv-ws",
+        proposal: { id: "prop-ws", summary: "일정 요약", ops: [], status: "pending" },
+      },
+    });
+    proposalState = reduceStreamingTurn(proposalState, {
+      event: "done",
+      data: { messageId: "msg-srv-ws" },
+    });
+    proposalState = completeStreamingTurn(proposalState);
+
+    const proposalAssistant = proposalState.messages.find((m) => m.id === "msg-srv-ws")!;
+    expect(proposalAssistant.content).toBe("일정 요약");
+
+    let doneContentState = makeInitialState();
+    doneContentState = reduceStreamingTurn(doneContentState, {
+      event: "delta",
+      data: { text: "\n  " },
+    });
+    doneContentState = reduceStreamingTurn(doneContentState, {
+      event: "done",
+      data: { messageId: "msg-srv-done", content: "최종 답변" },
+    });
+    doneContentState = completeStreamingTurn(doneContentState);
+
+    const doneAssistant = doneContentState.messages.find((m) => m.id === "msg-srv-done")!;
+    expect(doneAssistant.content).toBe("최종 답변");
+
+    let clarificationState = makeInitialState();
+    clarificationState = reduceStreamingTurn(clarificationState, {
+      event: "delta",
+      data: { text: " \n " },
+    });
+    clarificationState = reduceStreamingTurn(clarificationState, {
+      event: "clarification",
+      data: {
+        messageId: "msg-srv-clarify",
+        clarification: {
+          question: "어느 날짜에 추가할까요?",
+          options: ["1일차", "2일차"],
+          allowFreeText: true,
+        },
+      },
+    });
+    clarificationState = reduceStreamingTurn(clarificationState, {
+      event: "done",
+      data: { messageId: "msg-srv-clarify" },
+    });
+    clarificationState = completeStreamingTurn(clarificationState);
+    const clarifyAssistant = clarificationState.messages.find((m) => m.id === "msg-srv-clarify")!;
+    expect(clarifyAssistant.content).toBe("어느 날짜에 추가할까요?");
+
+    const wsAborted = completeStreamingTurn(
+      reduceStreamingTurn(makeInitialState(), { event: "delta", data: { text: "\n  " } }),
+      { aborted: true },
+    );
+    expect(wsAborted.messages.map((m) => m.id)).toEqual(["msg-user-1"]);
+  });
+
+  it("ignores malformed or missing clarification and proposal payloads without advancing assistantId", () => {
+    const initial = makeInitialState();
+    const invalidClarificationPayloads = [
+      { messageId: "msg-bad-1" },
+      { messageId: "msg-bad-2", clarification: null },
+      { messageId: "msg-bad-3", clarification: "not-an-object" },
+      { messageId: "msg-bad-4", clarification: [] },
+    ];
+    for (const data of invalidClarificationPayloads) {
+      const evt = { event: "clarification", data };
+      expect(resolveNextAssistantId(initial.assistantId, evt)).toBe("msg-local-1");
+      const next = reduceStreamingTurn(initial, evt);
+      expect(next).toBe(initial);
+      expect(next.assistantId).toBe("msg-local-1");
+      expect(next.messages[1].clarification).toBeUndefined();
+    }
+
+    const invalidProposalPayloads = [
+      { messageId: "msg-bad-5" },
+      { messageId: "msg-bad-6", proposal: null },
+      { messageId: "msg-bad-7", proposal: 123 },
+      { messageId: "msg-bad-8", proposal: [] },
+    ];
+    for (const data of invalidProposalPayloads) {
+      const evt = { event: "proposal", data };
+      expect(resolveNextAssistantId(initial.assistantId, evt)).toBe("msg-local-1");
+      const next = reduceStreamingTurn(initial, evt);
+      expect(next).toBe(initial);
+      expect(next.assistantId).toBe("msg-local-1");
+      expect(next.messages[1].proposal).toBeUndefined();
+    }
   });
 });
