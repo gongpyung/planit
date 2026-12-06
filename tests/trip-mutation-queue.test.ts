@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import { createTripMutationCoordinator } from "@/lib/tripMutationQueue";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("tripMutationQueue", () => {
+  it("serializes mutations for the same tripId while allowing distinct trips in parallel", async () => {
+    const coord = createTripMutationCoordinator();
+    const order: string[] = [];
+    const d1 = deferred<void>();
+    const d2 = deferred<void>();
+    const dOther = deferred<void>();
+
+    const p1 = coord.enqueueMutation("trip-a", async () => {
+      order.push("a1:start");
+      await d1.promise;
+      order.push("a1:end");
+      return 1;
+    });
+    const p2 = coord.enqueueMutation("trip-a", async () => {
+      order.push("a2:start");
+      await d2.promise;
+      order.push("a2:end");
+      return 2;
+    });
+    const pOther = coord.enqueueMutation("trip-b", async () => {
+      order.push("b1:start");
+      await dOther.promise;
+      order.push("b1:end");
+      return 3;
+    });
+
+    await Promise.resolve();
+    expect(order).toEqual(["a1:start", "b1:start"]);
+
+    dOther.resolve();
+    await pOther;
+    expect(order).toEqual(["a1:start", "b1:start", "b1:end"]);
+
+    d1.resolve();
+    await p1;
+    await Promise.resolve();
+    expect(order).toEqual(["a1:start", "b1:start", "b1:end", "a1:end", "a2:start"]);
+
+    d2.resolve();
+    expect(await p2).toBe(2);
+    expect(order).toEqual(["a1:start", "b1:start", "b1:end", "a1:end", "a2:start", "a2:end"]);
+  });
+
+  it("recovers the per-trip queue after a failed mutation", async () => {
+    const coord = createTripMutationCoordinator();
+    await expect(
+      coord.enqueueMutation("trip-a", async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+
+    const ok = await coord.enqueueMutation("trip-a", async () => "recovered");
+    expect(ok).toBe("recovered");
+  });
+
+  it("coalesces overlapping visited toggles into a trailing request without clobbering newer state", async () => {
+    const coord = createTripMutationCoordinator();
+    const sent: string[][] = [];
+    const confirmed: string[][] = [];
+    const rollbacks: string[][] = [];
+    const gates = [deferred<string[]>(), deferred<string[]>()];
+
+    const send = async (visited: string[]) => {
+      const idx = sent.length;
+      sent.push(visited);
+      return gates[idx].promise;
+    };
+
+    const p1 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+    const p2 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1", "s2"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+    const p3 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1", "s2", "s3"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+
+    await Promise.resolve();
+    expect(sent).toEqual([["s1"]]);
+
+    // Resolving request 1 must NOT apply ["s1"] over local ["s1","s2","s3"]; it must flush ["s1","s2","s3"].
+    gates[0].resolve(["s1"]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(confirmed).toEqual([]);
+    expect(sent).toEqual([["s1"], ["s1", "s2", "s3"]]);
+
+    gates[1].resolve(["s1", "s2", "s3"]);
+    await Promise.all([p1, p2, p3]);
+    expect(confirmed).toEqual([["s1", "s2", "s3"]]);
+    expect(rollbacks).toEqual([]);
+  });
+
+  it("rolls back to the last confirmed visited baseline on server failure", async () => {
+    const coord = createTripMutationCoordinator();
+    const rollbacks: string[][] = [];
+
+    await expect(
+      coord.syncVisited({
+        tripId: "trip-a",
+        optimisticVisited: ["s1", "s2"],
+        confirmedBaseline: ["s1"],
+        send: async () => {
+          throw new Error("save failed");
+        },
+        onConfirmed: () => undefined,
+        onRollback: (v) => rollbacks.push(v),
+      }),
+    ).rejects.toThrow("save failed");
+
+    expect(rollbacks).toEqual([["s1"]]);
+  });
+});
