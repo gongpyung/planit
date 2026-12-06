@@ -1,6 +1,9 @@
 "use client";
 
 import { Fragment } from "react";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { StopSortList } from "./StopSortList";
 import { monthDay, weekday } from "@/lib/format";
 import { LABELS, TRAVEL_MODE_LABELS } from "@/lib/labels";
 import { googleEmbedUrl, googleRouteUrl } from "@/lib/maps";
@@ -22,6 +25,8 @@ export type ItineraryListProps = {
   visited: Set<string> | string[];
   flashingStopIds?: Set<string> | string[];
   isEditor?: boolean;
+  onReorderStop?: (dayId: string, stopId: string, toIndex: number) => void;
+  reorderDisabled?: boolean;
   onSelectStop: (dayId: string, stopId: string) => void;
   onCloseInlineMap?: () => void;
   onToggleVisited: (dayId: string, stopId: string) => void;
@@ -41,6 +46,8 @@ export function ItineraryList({
   visited,
   flashingStopIds,
   isEditor = false,
+  onReorderStop,
+  reorderDisabled = false,
   onSelectStop,
   onCloseInlineMap,
   onToggleVisited,
@@ -79,6 +86,15 @@ export function ItineraryList({
           : monthDay(day.date);
         const routeUrl = googleRouteUrl(day.stops, day.travelMode, hotelQuery);
 
+        const sortable = isEditor && !!onReorderStop;
+        const Row = sortable ? SortableStopRow : StopRow;
+        const rowProps = (stop: Stop): StopRowProps => ({
+          dayId: day.id, stop, filtered: filteringByCategory, disabled: reorderDisabled,
+          isVisited: visitedSet.has(visitedKey(day.id, stop.id)),
+          isActive: selectedStop?.dayId === day.id && selectedStop.stopId === stop.id,
+          isFlashing: flashSet.has(stop.id),
+          onSelectStop, onToggleVisited, onEditStop: isEditor ? onEditStop : undefined,
+        });
         return (
           <article key={day.id} className="day-card" data-day-card={day.id}>
             <header className={`day-card__header${isEditor ? " has-tools" : ""}`}>
@@ -149,7 +165,15 @@ export function ItineraryList({
               )}
             </header>
 
-            <div className="stop-list">
+            <StopSortList
+              stops={day.stops}
+              enabled={sortable}
+              onDragStart={() => onCloseInlineMap?.()}
+              onReorderStop={(stopId, index) => {
+                if (!filteringByCategory && !reorderDisabled) onReorderStop?.(day.id, stopId, index);
+              }}
+              renderOverlay={(stop) => <StopRow {...rowProps(stop)} overlay />}
+            >
               {visibleStops.length === 0 ? (
                 <p className="empty-stops">
                   {isEditor
@@ -158,73 +182,12 @@ export function ItineraryList({
                 </p>
               ) : (
                 visibleStops.map((stop) => {
-                  const isVisited = visitedSet.has(visitedKey(day.id, stop.id));
-                  const isActive =
-                    selectedStop?.dayId === day.id && selectedStop?.stopId === stop.id;
                   const isInlineOpen =
                     inlineMapStop?.dayId === day.id && inlineMapStop?.stopId === stop.id;
-                  const isFlashing = flashSet.has(stop.id);
 
                   return (
                     <Fragment key={stop.id}>
-                      <div
-                        id={`stop-${stop.id}`}
-                        className={`stop-row${isVisited ? " is-visited" : ""}${
-                          isFlashing ? " is-flash" : ""
-                        }`}
-                        data-day={day.id}
-                        data-stop={stop.id}
-                      >
-                        <button
-                          type="button"
-                          className={`stop-card${isActive ? " is-active" : ""}`}
-                          aria-label={stop.time ? `${stop.time} ${stop.name}` : stop.name}
-                          onClick={() => onSelectStop(day.id, stop.id)}
-                        >
-                          <span className="stop-time">{stop.time}</span>
-                          <span className="stop-body">
-                            <span className="stop-title-row">
-                              <strong className="stop-name">{stop.name}</strong>
-                              {stop.category ? (
-                                <span className="stop-category">{stop.category}</span>
-                              ) : null}
-                            </span>
-                            {stop.note ? <span className="stop-note">{stop.note}</span> : null}
-                            {stop.tags.length > 0 ? (
-                              <span className="tag-row">
-                                {stop.tags.map((tag, idx) => (
-                                  <span key={`${tag}-${idx}`} className={tagClass(tag, stop)}>
-                                    {tag}
-                                  </span>
-                                ))}
-                              </span>
-                            ) : null}
-                          </span>
-                        </button>
-
-                        <div className="stop-side">
-                          {isEditor && onEditStop ? (
-                            <button
-                              type="button"
-                              className="stop-edit-btn"
-                              aria-label={`${stop.name} 수정`}
-                              title="장소 수정"
-                              onClick={() => onEditStop(day.id, stop)}
-                            >
-                              <Icon name="edit" size={16} />
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="stop-check"
-                            aria-label={`${stop.name} 방문 체크`}
-                            aria-pressed={isVisited}
-                            onClick={() => onToggleVisited(day.id, stop.id)}
-                          >
-                            <span aria-hidden="true">✓</span>
-                          </button>
-                        </div>
-                      </div>
+                      <Row {...rowProps(stop)} />
 
                       {isInlineOpen ? (
                         <div
@@ -264,10 +227,125 @@ export function ItineraryList({
                   );
                 })
               )}
-            </div>
+            </StopSortList>
           </article>
         );
       })}
+    </div>
+  );
+}
+
+type StopRowProps = Pick<ItineraryListProps, "onSelectStop" | "onToggleVisited" | "onEditStop"> & {
+  dayId: string;
+  stop: Stop;
+  isActive: boolean;
+  isFlashing: boolean;
+  isVisited: boolean;
+  filtered: boolean;
+  disabled: boolean;
+};
+
+function SortableStopRow(props: StopRowProps) {
+  const sortable = useSortable({ id: props.stop.id, disabled: props.disabled || props.filtered });
+  return <StopRow {...props} sortable={sortable} />;
+}
+
+function StopRow({
+  dayId, stop, isActive, isFlashing, isVisited, filtered, disabled,
+  onSelectStop, onToggleVisited, onEditStop, sortable, overlay = false,
+}: StopRowProps & { sortable?: ReturnType<typeof useSortable>; overlay?: boolean }) {
+  const listeners = sortable?.listeners;
+  const pointerListeners = listeners && {
+    onMouseDown: (event: React.MouseEvent) => {
+      if (!window.matchMedia("print").matches) listeners.onMouseDown?.(event);
+    },
+    onTouchStart: (event: React.TouchEvent) => {
+      if (!window.matchMedia("print").matches) listeners.onTouchStart?.(event);
+    },
+  };
+  const classes = [
+    "stop-row", (sortable || overlay) && "has-drag-handle", sortable?.isDragging && "is-drag-slot",
+    isVisited && "is-visited", isFlashing && "is-flash",
+  ];
+  return (
+    <div
+      id={overlay ? undefined : `stop-${stop.id}`}
+      ref={sortable?.setNodeRef}
+      inert={overlay || undefined}
+      aria-hidden={overlay || undefined}
+      style={sortable ? {
+        transform: CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+      } : undefined}
+      className={classes.filter(Boolean).join(" ")}
+      data-day={overlay ? undefined : dayId}
+      data-stop={overlay ? undefined : stop.id}
+    >
+      {sortable || overlay ? (
+        <button
+          type="button"
+          className="stop-drag-handle"
+          {...sortable?.attributes}
+          {...pointerListeners}
+          onKeyDown={listeners ? (event) => listeners.onKeyDown?.(event) : undefined}
+          ref={sortable?.setActivatorNodeRef}
+          disabled={filtered}
+          aria-disabled={disabled || filtered}
+          aria-label={`${stop.name} 순서 이동`}
+        >
+          <Icon name="grip" size={18} />
+        </button>
+      ) : null}
+      <button
+        {...pointerListeners}
+        type="button"
+        className={`stop-card${isActive ? " is-active" : ""}`}
+        aria-label={stop.time ? `${stop.time} ${stop.name}` : stop.name}
+        onClick={() => onSelectStop(dayId, stop.id)}
+      >
+        <span className="stop-time">{stop.time}</span>
+        <span className="stop-body">
+          <span className="stop-title-row">
+            <strong className="stop-name">{stop.name}</strong>
+            {stop.category ? (
+              <span className="stop-category">{stop.category}</span>
+            ) : null}
+          </span>
+          {stop.note ? <span className="stop-note">{stop.note}</span> : null}
+          {stop.tags.length > 0 ? (
+            <span className="tag-row">
+              {stop.tags.map((tag, idx) => (
+                <span key={`${tag}-${idx}`} className={tagClass(tag, stop)}>
+                  {tag}
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </span>
+      </button>
+
+      <div className="stop-side">
+        {onEditStop ? (
+          <button
+            type="button"
+            className="stop-edit-btn"
+            aria-label={`${stop.name} 수정`}
+            title="장소 수정"
+            onClick={() => onEditStop(dayId, stop)}
+          >
+            <Icon name="edit" size={16} />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="stop-check"
+          aria-label={`${stop.name} 방문 체크`}
+          aria-pressed={isVisited}
+          onClick={() => onToggleVisited(dayId, stop.id)}
+        >
+          <span aria-hidden="true">✓</span>
+        </button>
+      </div>
     </div>
   );
 }

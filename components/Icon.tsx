@@ -17,6 +17,7 @@ export type IconName =
   | "download"
   | "edit"
   | "externalLink"
+  | "grip"
   | "layoutGrid"
   | "lightbulb"
   | "lock"
@@ -42,6 +43,7 @@ export type IconName =
   | "utensils";
 
 const PATHS: Record<IconName, ReactNode> = {
+  grip: <path strokeLinecap="round" strokeWidth="3" d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />,
   arrowDown: <path d="M12 5v14M6 13l6 6 6-6" />,
   arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
   arrowUpRight: <path d="M7 17L17 7M7 7h10v10" />,

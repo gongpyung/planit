@@ -142,10 +142,10 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   activeTripIdRef.current = activeTrip?.id;
 
   const showToast = useCallback(
-    (message: string, options?: { canUndo?: boolean; proposalMessageId?: string }) => {
+    (message: string, options?: { canUndo?: boolean; proposalMessageId?: string; tripId?: string }) => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       const id = Date.now();
-      setToast({ id, message, ...options, tripId: activeTripIdRef.current });
+      setToast({ id, message, tripId: activeTripIdRef.current, ...options });
       toastTimerRef.current = window.setTimeout(() => {
         setToast((prev) => (prev?.id === id ? null : prev));
       }, 4500);
@@ -549,6 +549,23 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     }
   }
 
+  async function handleReorderStop(dayId: string, stopId: string, toIndex: number) {
+    if (!activeTrip || !canEditTrip || busy || chat.applyingProposalId) return;
+    const day = activeTrip.days.find((day) => day.id === dayId);
+    const stop = day?.stops.find((stop) => stop.id === stopId);
+    if (!day || !stop || !Number.isInteger(toIndex)) return;
+    if (toIndex < 0 || toIndex >= day.stops.length || day.stops[toIndex].id === stopId) return;
+    const tripId = activeTrip.id;
+    try {
+      await applyManualOps(tripId, [{ op: "move_stop", dayId, stopId, toIndex }], {
+        label: `${stop.name} 순서 이동`, optimisticMove: true,
+      });
+      showToast(`‘${stop.name}’ 순서를 옮겼습니다.`, { canUndo: true, tripId });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "장소 순서를 변경하지 못했습니다.", { tripId });
+    }
+  }
+
   async function handleSaveStop(values: StopFormValues, toIndex?: number) {
     if (!activeTrip || !canEditTrip || activeDialog?.kind !== "stop") return;
 
@@ -946,6 +963,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
                 visited={visitedList}
                 flashingStopIds={flashingStopIds}
                 isEditor={canEditTrip}
+                onReorderStop={handleReorderStop}
+                reorderDisabled={busy || Boolean(chat.applyingProposalId)}
                 onSelectStop={handleSelectStop}
                 onCloseInlineMap={() => setInlineMapStop(null)}
                 onToggleVisited={(dayId, stopId) => void handleToggleVisited(dayId, stopId)}

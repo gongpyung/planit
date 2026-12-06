@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { buildStopEditOps, getStopOrderPreview, normalizeStopFormValues } from "@/lib/stopOrder";
+import { buildStopEditOps, getStopDropIndex, getStopOrderPreview, normalizeStopFormValues } from "@/lib/stopOrder";
 import type { Day } from "@/lib/types";
 
 const unchanged = {
@@ -65,4 +65,13 @@ it("trims entries, falls back to the name and default category, and caps tags", 
     ...unchanged, name: " 장소 ", query: " ", category: "", note: " 메모 ", time: " 09:00 ",
     tagsInput: " A, ,B,C,D,E,F,G,H,I,J,K ",
   })).toEqual({ ...unchanged, category: "일정", query: "장소", tags: "ABCDEFGHIJ".split("") });
+});
+
+it("drops only on a different Stop in the same current Day", () => {
+  expect(getStopDropIndex(day.stops, "a", "c")).toBe(2);
+  expect(getStopDropIndex(day.stops, "c", "a")).toBe(0);
+  expect(getStopDropIndex(day.stops, "b", "b")).toBeNull();
+  expect(getStopDropIndex(day.stops, "b", null)).toBeNull();
+  expect(getStopDropIndex(day.stops, "b", "other-day-stop")).toBeNull();
+  expect(getStopDropIndex(day.stops, "deleted-stop", "a")).toBeNull();
 });

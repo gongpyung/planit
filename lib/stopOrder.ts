@@ -83,3 +83,9 @@ export function buildStopEditOps(
   }
   return ops;
 }
+
+export function getStopDropIndex(stops: readonly Stop[], activeId: string, overId: string | null): number | null {
+  if (overId === null || activeId === overId || !stops.some((stop) => stop.id === activeId)) return null;
+  const index = stops.findIndex((stop) => stop.id === overId);
+  return index < 0 ? null : index;
+}
