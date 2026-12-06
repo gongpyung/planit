@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { ChecklistItem, ChecklistItemPatch } from "@/lib/types";
 import { Icon } from "./Icon";
 
@@ -46,6 +46,8 @@ export function ChecklistView({
   const [editCategory, setEditCategory] = useState("");
   const [editEssential, setEditEssential] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const busyRef = useRef(false);
 
   const checkedSet = useMemo(
     () => (Array.isArray(checkedIds) ? new Set(checkedIds) : checkedIds),
@@ -80,6 +82,7 @@ export function ChecklistView({
   const categories = useMemo(() => groups.map((group) => group.category), [groups]);
 
   function startEdit(item: ChecklistItem) {
+    setActionError("");
     setEditingId(item.id);
     setEditText(item.text);
     setEditNote(item.note ?? "");
@@ -88,17 +91,45 @@ export function ChecklistView({
   }
 
   function cancelEdit() {
+    setActionError("");
     setEditingId(null);
+  }
+
+  async function runMutation(task: () => Promise<void> | void) {
+    if (busy || busyRef.current) return;
+    busyRef.current = true;
+    setActionError("");
+    setBusy(true);
+    try {
+      await task();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "체크리스트를 저장하지 못했습니다.",
+      );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function handleToggle(itemId: string) {
+    setActionError("");
+    try {
+      await onToggleItem(itemId);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "체크 상태를 저장하지 못했습니다.",
+      );
+    }
   }
 
   async function handleSaveEdit(event: FormEvent, item: ChecklistItem) {
     event.preventDefault();
-    if (!onUpdateItem) return;
+    if (busy || busyRef.current || !onUpdateItem) return;
     const cleanText = editText.trim();
     if (!cleanText) return;
 
-    setBusy(true);
-    try {
+    await runMutation(async () => {
       await onUpdateItem(item.id, {
         text: cleanText,
         category: editCategory.trim() || item.category || "일반 준비물",
@@ -106,9 +137,7 @@ export function ChecklistView({
         essential: editEssential,
       });
       setEditingId(null);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   function handleEditKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -119,48 +148,39 @@ export function ChecklistView({
   }
 
   async function handleDelete(itemId: string) {
-    if (!onDeleteItem) return;
-    setBusy(true);
-    try {
+    if (busy || busyRef.current || !onDeleteItem) return;
+    await runMutation(async () => {
       await onDeleteItem(itemId);
       if (editingId === itemId) {
         setEditingId(null);
       }
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function handleAddToCategory(event: FormEvent, category: string) {
     event.preventDefault();
-    if (!onAddItem) return;
+    if (busy || busyRef.current || !onAddItem) return;
     const text = (groupDrafts[category] ?? "").trim();
     if (!text) return;
 
-    setBusy(true);
-    try {
+    await runMutation(async () => {
       await onAddItem({ category, text });
       setGroupDrafts((prev) => ({ ...prev, [category]: "" }));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function handleAddStandalone(event: FormEvent) {
     event.preventDefault();
-    if (!onAddItem) return;
+    if (busy || busyRef.current || !onAddItem) return;
     const cleanText = newText.trim();
     if (!cleanText) return;
     const cleanCategory = newCategory.trim() || "일반 준비물";
 
-    setBusy(true);
-    try {
+    await runMutation(async () => {
       await onAddItem({ category: cleanCategory, text: cleanText });
       setNewCategory("");
       setNewText("");
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const visibleGroups = useMemo(
@@ -221,6 +241,12 @@ export function ChecklistView({
             />
           </div>
         </div>
+
+        {actionError ? (
+          <p className="form-error" role="alert">
+            {actionError}
+          </p>
+        ) : null}
 
         {total === 0 ? (
           <div className="tab-empty">
@@ -336,7 +362,7 @@ export function ChecklistView({
                                 className="checklist-check"
                                 aria-pressed={checked}
                                 aria-label={`${item.text} ${checked ? "완료 취소" : "완료 표시"}`}
-                                onClick={() => void onToggleItem(item.id)}
+                                onClick={() => void handleToggle(item.id)}
                               >
                                 <Icon name="check" size={16} />
                               </button>
