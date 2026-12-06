@@ -1,8 +1,8 @@
-import { GoogleGenAI } from "@google/genai";
 import { newId } from "../ids";
 import { normalizeOps } from "../ops";
 import type {
   AgentStep,
+  ChatMessage,
   ClarificationRequest,
   PatchProposal,
   PlaceCard,
@@ -11,7 +11,15 @@ import type {
 } from "../types";
 import { buildSystemPrompt } from "./prompt";
 import { resolveAssistantFallbackContent, type AgentEmitter } from "./protocol";
-import { buildGeminiTools, lookupPlace, searchNaver } from "./tools";
+import {
+  createDefaultProviders,
+  unavailableNaverSearch,
+  unavailablePlaceLookup,
+  type AgentProviders,
+  type NaverSearchArgs,
+  type StreamClient,
+} from "./providers";
+import { buildGeminiTools } from "./tools";
 
 export type AgentTurnResult = {
   messageId: string;
@@ -24,11 +32,8 @@ export type AgentTurnResult = {
   warnings: string[];
 };
 
-type StreamClient = {
-  models: {
-    generateContentStream: (req: any) => Promise<AsyncIterable<any>>;
-  };
-};
+type Turn = Pick<ChatMessage, "role" | "content">;
+type TurnInput = { turns: Turn[] } | { history: ChatMessage[]; userMessage: string };
 
 const MAX_STEPS = 5;
 const DEFAULT_TIMEOUT_MS = 52_000;
@@ -39,10 +44,24 @@ const MAX_PLACE_LOOKUPS = 5;
 const MAX_PLACES = 5;
 const MAX_SOURCES = 12;
 
-export function normalizeTurns(turns: Array<{ role: "user" | "assistant"; content: string }>) {
+export function formatHistoryTurn(m: ChatMessage): Turn {
+  if (m.role !== "assistant" || !m.clarification) {
+    return { role: m.role, content: m.content };
+  }
+  const parts = [m.content];
+  if (m.clarification.context && !m.content.includes(m.clarification.context)) {
+    parts.push(m.clarification.context);
+  }
+  if (m.clarification.options.length > 0) {
+    parts.push(`[선택지: ${m.clarification.options.join(" / ")}]`);
+  }
+  return { role: m.role, content: parts.filter(Boolean).join("\n") };
+}
+
+export function normalizeTurns(turns: Turn[]) {
   const firstUser = turns.findIndex((t) => t.role === "user");
   if (firstUser < 0) return [];
-  const merged: Array<{ role: "user" | "assistant"; content: string }> = [];
+  const merged: Turn[] = [];
   for (const turn of turns.slice(firstUser)) {
     const prev = merged[merged.length - 1];
     if (prev && prev.role === turn.role) {
@@ -152,23 +171,23 @@ function createStepSignal(
   };
 }
 
-export async function runAgentTurn(params: {
+export async function runAgentTurn(params: TurnInput & {
   apiKey: string;
   model?: string;
   trip: Trip;
   readOnly?: boolean;
-  turns: Array<{ role: "user" | "assistant"; content: string }>;
+  providers?: AgentProviders;
   emit: AgentEmitter;
   client?: StreamClient;
   signal?: AbortSignal;
   timeoutMs?: number;
   researchBudgetMs?: number;
 }): Promise<AgentTurnResult> {
-  const ai = params.client ?? new GoogleGenAI({ apiKey: params.apiKey });
-  const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
+  const providers = params.providers ?? createDefaultProviders({ apiKey: params.apiKey, client: params.client });
+  const model = params.model?.trim() || providers.model || "gemini-4-hydrogen";
   const readOnly = Boolean(params.readOnly);
-  const hasNaver = Boolean(process.env.NAVER_CLIENT_ID?.trim() && process.env.NAVER_CLIENT_SECRET?.trim());
-  const hasPlaces = Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim());
+  const hasNaver = Boolean(providers.searchNaver);
+  const hasPlaces = Boolean(providers.lookupPlace);
   const systemInstruction = buildSystemPrompt(params.trip, {
     naver: hasNaver,
     places: hasPlaces,
@@ -190,7 +209,10 @@ export async function runAgentTurn(params: {
     }
   };
 
-  const contents: any[] = normalizeTurns(params.turns).map((t) => ({
+  const turns = "turns" in params
+    ? params.turns
+    : [...params.history.map(formatHistoryTurn), { role: "user" as const, content: params.userMessage }];
+  const contents: any[] = normalizeTurns(turns).map((t) => ({
     role: t.role === "assistant" ? "model" : "user",
     parts: [{ text: t.content }],
   }));
@@ -220,45 +242,25 @@ export async function runAgentTurn(params: {
     params.emit("step", { ...step });
   };
 
-  for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
-    if (params.signal?.aborted) break;
-    const remainingResearchMs = researchDeadline - Date.now();
-    if (stepIdx > 0 && remainingResearchMs <= 0) {
-      pushUniqueWarning("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
-      if (!fullText.trim()) {
-        needsSynthesis = true;
-      }
-      break;
-    }
-
-    if (stepIdx === 0) {
-      analyzeStep = {
-        id: newId("step"),
-        tool: "analyze",
-        label: "질문과 현재 일정을 확인하고 있어요",
-        status: "running",
-      };
-      steps.push(analyzeStep);
-      params.emit("step", { ...analyzeStep });
-    }
-
+  async function consumeModelStream(withTools: boolean, timeoutMs: number) {
     const modelParts: any[] = [];
     const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
-    const stepSignal = createStepSignal(Math.max(1, remainingResearchMs), params.signal);
+    const stepSignal = createStepSignal(timeoutMs, params.signal);
     let lastStepGoogle: AgentStep | null = null;
     let emittedSourcesInStep = false;
-    let timedOutResearch = false;
 
     try {
-      const stream = await ai.models.generateContentStream({
+      const stream = await providers.streamClient.models.generateContentStream({
         model,
         contents,
         config: {
           systemInstruction,
-          tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
-          toolConfig: { includeServerSideToolInvocations: true },
+          ...(withTools && {
+            tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
+            toolConfig: { includeServerSideToolInvocations: true },
+          }),
           temperature: 0.4,
-          maxOutputTokens: 8192,
+          maxOutputTokens: withTools ? 8192 : 4096,
           abortSignal: stepSignal.signal,
         },
       });
@@ -266,7 +268,7 @@ export async function runAgentTurn(params: {
       for await (const chunk of stream) {
         if (params.signal?.aborted) break;
         const candidate = chunk?.candidates?.[0];
-        const gMeta = candidate?.groundingMetadata;
+        const gMeta = withTools ? candidate?.groundingMetadata : undefined;
         const gChunks = gMeta?.groundingChunks;
         let groundingUriCount = 0;
 
@@ -290,9 +292,9 @@ export async function runAgentTurn(params: {
 
         const parts = candidate?.content?.parts ?? [];
         for (const part of parts) {
-          modelParts.push(part);
+          if (withTools) modelParts.push(part);
 
-          const toolCall = (part as any)?.toolCall;
+          const toolCall = withTools && part?.toolCall;
           if (toolCall && (!toolCall.toolType || toolCall.toolType === "GOOGLE_SEARCH_WEB")) {
             finishStep(analyzeStep, "질문 분석 완료");
             const queries = extractSearchQueries(toolCall.args as Record<string, unknown> | undefined);
@@ -311,7 +313,7 @@ export async function runAgentTurn(params: {
             params.emit("step", { ...gStep });
           }
 
-          const toolResponse = (part as any)?.toolResponse;
+          const toolResponse = withTools && part?.toolResponse;
           if (toolResponse) {
             const trId = typeof toolResponse.id === "string" ? toolResponse.id : "";
             const gStep = (trId ? googleStepsById.get(trId) : undefined) ?? lastStepGoogle;
@@ -319,12 +321,14 @@ export async function runAgentTurn(params: {
           }
 
           if (!part?.thought && typeof part?.text === "string" && part.text) {
-            finishStep(analyzeStep, "질문 분석 완료");
-            finishStep(lastStepGoogle);
+            if (withTools) {
+              finishStep(analyzeStep, "질문 분석 완료");
+              finishStep(lastStepGoogle);
+            }
             fullText += part.text;
             params.emit("delta", { text: part.text });
           }
-          if (part?.functionCall?.name) {
+          if (withTools && part?.functionCall?.name) {
             functionCalls.push({
               id:
                 typeof part.functionCall.id === "string" && part.functionCall.id
@@ -336,6 +340,7 @@ export async function runAgentTurn(params: {
           }
         }
 
+        if (!withTools) continue;
         const metaQueries = extractSearchQueries(
           Array.isArray(gMeta?.webSearchQueries)
             ? { queries: gMeta.webSearchQueries }
@@ -372,40 +377,86 @@ export async function runAgentTurn(params: {
           }
         }
       }
-    } catch (err) {
-      if (params.signal?.aborted) break;
-      if (isTimeoutOrAbortError(err)) {
-        timedOutResearch = true;
-        pushUniqueWarning("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
-        if (!fullText.trim()) {
-          needsSynthesis = true;
-        }
-      } else {
-        throw err;
-      }
     } finally {
       stepSignal.cleanup();
     }
+    if (withTools && !params.signal?.aborted) {
+      finishStep(analyzeStep, "질문 분석 완료");
+      finishStep(lastStepGoogle);
+      if (sources.length > 0 && !emittedSourcesInStep) {
+        params.emit("sources", { sources: [...sources] });
+      }
+    }
+    return { modelParts, functionCalls };
+  }
 
-    if (params.signal?.aborted || timedOutResearch) break;
-
-    finishStep(analyzeStep, "질문 분석 완료");
-    finishStep(lastStepGoogle);
-
-    if (sources.length > 0 && !emittedSourcesInStep) {
-      params.emit("sources", { sources: [...sources] });
+  for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
+    if (params.signal?.aborted) break;
+    const remainingResearchMs = researchDeadline - Date.now();
+    if (stepIdx > 0 && remainingResearchMs <= 0) {
+      pushUniqueWarning("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
+      if (!fullText.trim()) {
+        needsSynthesis = true;
+      }
+      break;
     }
 
+    if (stepIdx === 0) {
+      analyzeStep = {
+        id: newId("step"),
+        tool: "analyze",
+        label: "질문과 현재 일정을 확인하고 있어요",
+        status: "running",
+      };
+      steps.push(analyzeStep);
+      params.emit("step", { ...analyzeStep });
+    }
+
+    let response;
+    try {
+      response = await consumeModelStream(true, remainingResearchMs);
+    } catch (err) {
+      if (params.signal?.aborted) break;
+      if (!isTimeoutOrAbortError(err)) throw err;
+      pushUniqueWarning("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
+      if (!fullText.trim()) needsSynthesis = true;
+      break;
+    }
+    if (params.signal?.aborted) break;
+    const { modelParts, functionCalls } = response;
     if (functionCalls.length === 0) break;
+
+    const clarificationCall = functionCalls.find((call) => call.name === "ask_user_clarification");
+    if (clarificationCall) {
+      const { args } = clarificationCall;
+      const options = Array.isArray(args.options)
+        ? args.options.map((o) => String(o)).filter(Boolean).slice(0, 4)
+        : [];
+      clarification = {
+        question: String(args.question || "추가 조건을 알려 주세요."),
+        context: typeof args.context === "string" ? args.context : undefined,
+        options,
+        allowFreeText: args.allowFreeText !== false,
+      };
+      params.emit("clarification", { messageId, clarification });
+      break;
+    }
 
     contents.push({ role: "model", parts: modelParts });
     const orderedResponses: Array<any | null> = new Array(functionCalls.length).fill(null);
     const asyncTasks: Array<{ idx: number; run: () => Promise<any> }> = [];
-    let shouldStop = false;
+    const hasProposalCall = !readOnly && functionCalls.some((call) => call.name === "propose_itinerary_patch");
 
     for (let idx = 0; idx < functionCalls.length; idx += 1) {
       if (params.signal?.aborted) break;
       const call = functionCalls[idx];
+      if (hasProposalCall && (call.name === "search_naver" || call.name === "lookup_place")) {
+        orderedResponses[idx] = makeFunctionResponse(call, {
+          ok: false,
+          note: "일정 변경 제안을 위해 조사를 중단했습니다.",
+        });
+        continue;
+      }
       const stepId = newId("step");
 
       if (call.name === "search_naver") {
@@ -431,11 +482,11 @@ export async function runAgentTurn(params: {
         asyncTasks.push({
           idx,
           run: async () => {
-            const res = await searchNaver({
+            const res = await providers.searchNaver?.({
               query,
-              target: call.args.target as any,
+              target: call.args.target as NaverSearchArgs["target"],
               limit: typeof call.args.limit === "number" ? call.args.limit : undefined,
-            });
+            }) ?? unavailableNaverSearch();
             if (!params.signal?.aborted) {
               step.status = res.ok ? "done" : "skipped";
               step.detail = res.ok ? `${res.items.length}건 확인` : res.note;
@@ -470,10 +521,10 @@ export async function runAgentTurn(params: {
         asyncTasks.push({
           idx,
           run: async () => {
-            const res = await lookupPlace({
+            const res = await providers.lookupPlace?.({
               query,
               region: typeof call.args.region === "string" ? call.args.region : undefined,
-            });
+            }) ?? unavailablePlaceLookup();
             if (!params.signal?.aborted) {
               step.status = res.ok ? "done" : "skipped";
               step.detail = res.place ? res.place.name : res.note;
@@ -481,25 +532,10 @@ export async function runAgentTurn(params: {
               if (res.place && appendUniquePlace(places, res.place)) {
                 params.emit("places", { places: [...places] });
               }
-              if (!res.place && appendUniqueSources(sources, res.sources) > 0) {
-                params.emit("sources", { sources: [...sources] });
-              }
             }
             return makeFunctionResponse(call, res);
           },
         });
-      } else if (call.name === "ask_user_clarification") {
-        const options = Array.isArray(call.args.options)
-          ? call.args.options.map((o) => String(o)).filter(Boolean).slice(0, 4)
-          : [];
-        clarification = {
-          question: String(call.args.question || "추가 조건을 알려 주세요."),
-          context: typeof call.args.context === "string" ? call.args.context : undefined,
-          options,
-          allowFreeText: call.args.allowFreeText !== false,
-        };
-        params.emit("clarification", { messageId, clarification });
-        shouldStop = true;
       } else if (call.name === "propose_itinerary_patch") {
         if (readOnly) {
           orderedResponses[idx] = makeFunctionResponse(call, {
@@ -528,7 +564,6 @@ export async function runAgentTurn(params: {
           opsCount: proposal?.ops.length ?? 0,
           dropped,
         });
-        shouldStop = true;
         if (!fullText.trim()) {
           needsSynthesis = true;
         }
@@ -548,7 +583,7 @@ export async function runAgentTurn(params: {
       contents.push({ role: "user", parts: responseParts });
     }
 
-    if (shouldStop || responseParts.length === 0 || params.signal?.aborted) break;
+    if (hasProposalCall || responseParts.length === 0 || params.signal?.aborted) break;
     if (stepIdx === MAX_STEPS - 1 && !fullText.trim()) {
       needsSynthesis = true;
     }
@@ -567,29 +602,8 @@ export async function runAgentTurn(params: {
         contents.push({ role: "user", parts: [{ text: synthPromptText }] });
       }
 
-      const synthSignal = createStepSignal(synthBudgetMs, params.signal);
       try {
-        const stream = await ai.models.generateContentStream({
-          model,
-          contents,
-          config: {
-            systemInstruction,
-            temperature: 0.4,
-            maxOutputTokens: 4096,
-            abortSignal: synthSignal.signal,
-          },
-        });
-
-        for await (const chunk of stream) {
-          if (params.signal?.aborted) break;
-          const parts = chunk?.candidates?.[0]?.content?.parts ?? [];
-          for (const part of parts) {
-            if (!part?.thought && typeof part?.text === "string" && part.text) {
-              fullText += part.text;
-              params.emit("delta", { text: part.text });
-            }
-          }
-        }
+        await consumeModelStream(false, synthBudgetMs);
       } catch (err) {
         if (!params.signal?.aborted) {
           if (isTimeoutOrAbortError(err)) {
@@ -598,8 +612,6 @@ export async function runAgentTurn(params: {
             throw err;
           }
         }
-      } finally {
-        synthSignal.cleanup();
       }
     }
   }
