@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createChatRepo } from "@/lib/db/chat";
 import { ConflictError, createTripsRepo, hydrateSeedDefaults, ReadOnlyTripError } from "@/lib/db/trips";
+import { sapporoTrip } from "@/lib/seed/sapporo";
 import type { Trip } from "@/lib/types";
 
 function makeInMemorySupabase() {
@@ -510,9 +511,9 @@ describe("trips repository", () => {
     };
     const hydrated = hydrateSeedDefaults(customSapporo);
     expect(hydrated.flights).toEqual([]);
-    expect(hydrated.transports?.length).toBe(1);
-    expect(hydrated.tips?.length).toBe(5);
-    expect(hydrated.checklist?.length).toBe(18);
+    expect(hydrated.transports?.length).toBe(sapporoTrip.transports?.length);
+    expect(hydrated.tips?.length).toBe(sapporoTrip.tips?.length);
+    expect(hydrated.checklist?.length).toBe(sapporoTrip.checklist?.length);
 
     // Calling again returns same object reference (no-op)
     expect(hydrateSeedDefaults(hydrated)).toBe(hydrated);
