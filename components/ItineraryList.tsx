@@ -26,7 +26,7 @@ export type ItineraryListProps = {
   onCloseInlineMap?: () => void;
   onToggleVisited: (dayId: string, stopId: string) => void;
   onAddStop?: (dayId: string) => void;
-  onEditStop?: (dayId: string, stop: Stop, stopIndex: number, totalStops: number) => void;
+  onEditStop?: (dayId: string, stop: Stop) => void;
   onChangeTravelMode?: (dayId: string, travelMode: TravelMode) => void;
   onDeleteDay?: (dayId: string) => void;
 };
@@ -158,7 +158,6 @@ export function ItineraryList({
                 </p>
               ) : (
                 visibleStops.map((stop) => {
-                  const fullIndex = day.stops.findIndex((item) => item.id === stop.id);
                   const isVisited = visitedSet.has(visitedKey(day.id, stop.id));
                   const isActive =
                     selectedStop?.dayId === day.id && selectedStop?.stopId === stop.id;
@@ -210,9 +209,7 @@ export function ItineraryList({
                               className="stop-edit-btn"
                               aria-label={`${stop.name} 수정`}
                               title="장소 수정"
-                              onClick={() =>
-                                onEditStop(day.id, stop, fullIndex, day.stops.length)
-                              }
+                              onClick={() => onEditStop(day.id, stop)}
                             >
                               <Icon name="edit" size={16} />
                             </button>

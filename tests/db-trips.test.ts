@@ -8,6 +8,7 @@ import {
   ReadOnlyTripError,
   ValidationError,
 } from "@/lib/db/trips";
+import { buildStopEditOps, normalizeStopFormValues } from "@/lib/stopOrder";
 import { sapporoTrip } from "@/lib/seed/sapporo";
 import type { Trip } from "@/lib/types";
 
@@ -596,6 +597,28 @@ describe("trips repository", () => {
     // Non-seeded trip is untouched
     const other = { ...customSapporo, id: "trip-custom", flights: undefined };
     expect(hydrateSeedDefaults(other)).toBe(other);
+  });
+
+  it("commits a Stop edit and move in one revision and restores both with one undo", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+    const originalTrip = (await repo.getTrip("trip-sapporo"))!;
+    const day = originalTrip.days[0];
+    const stop = day.stops[0];
+    const values = normalizeStopFormValues({
+      ...stop, tagsInput: stop.tags.join(", "), booked: !!stop.booked, free: !!stop.free,
+      name: "새 이름",
+    });
+
+    const ops = buildStopEditOps(day, stop, values, 1);
+    const result = await repo.applyTripOps(originalTrip.id, originalTrip.version, ops);
+    expect(result.trip.days[0].stops[1]).toMatchObject({ id: stop.id, name: "새 이름" });
+    expect(result.applied).toBe(2);
+    expect(result.trip.version).toBe(originalTrip.version + 1);
+    expect(db.tables.trip_revisions).toHaveLength(1);
+    const restored = await repo.undoTrip(originalTrip.id);
+    expect(restored.trip.days).toEqual(originalTrip.days);
   });
 
   it("reads trips table exactly once during applyTripOps", async () => {

@@ -1,34 +1,22 @@
 "use client";
 
 import { useEffect, useId, useState, type FormEvent } from "react";
+import { getStopOrderPreview, normalizeStopFormValues, type StopFormValues } from "@/lib/stopOrder";
 import type { Stop } from "@/lib/types";
 import { useDialogSubmit } from "@/lib/useDialogSubmit";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
-
-export type StopFormValues = {
-  time: string;
-  name: string;
-  category: string;
-  query: string;
-  note: string;
-  tags: string[];
-  booked: boolean;
-  free: boolean;
-};
 
 export type StopDialogProps = {
   open: boolean;
   mode: "add" | "edit";
   dayTitle?: string;
   stop?: Stop | null;
-  stopIndex?: number;
-  totalStops?: number;
+  dayStops?: readonly Stop[];
   busy?: boolean;
   onClose: () => void;
-  onSave: (values: StopFormValues) => Promise<void> | void;
+  onSave: (values: StopFormValues, toIndex?: number) => Promise<void> | void;
   onDelete?: () => Promise<void> | void;
-  onMove?: (direction: "up" | "down") => Promise<void> | void;
 };
 
 export function StopDialog({
@@ -36,15 +24,14 @@ export function StopDialog({
   mode,
   dayTitle,
   stop,
-  stopIndex,
-  totalStops,
+  dayStops,
   busy = false,
   onClose,
   onSave,
   onDelete,
-  onMove,
 }: StopDialogProps) {
   const formId = useId();
+  const [draftIndex, setDraftIndex] = useState<number>();
   const [time, setTime] = useState("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
@@ -57,6 +44,7 @@ export function StopDialog({
 
   useEffect(() => {
     if (!open) return;
+    setDraftIndex(undefined);
     if (mode === "edit" && stop) {
       setTime(stop.time);
       setName(stop.name);
@@ -78,41 +66,29 @@ export function StopDialog({
     setFree(false);
   }, [open, mode, stop]);
 
-  const canMoveUp =
-    mode === "edit" && Boolean(onMove) && stopIndex !== undefined && stopIndex > 0;
-  const canMoveDown =
-    mode === "edit" &&
-    Boolean(onMove) &&
-    stopIndex !== undefined &&
-    totalStops !== undefined &&
-    stopIndex < totalStops - 1;
+  const preview = mode === "edit" && stop && dayStops
+    ? getStopOrderPreview(dayStops, stop.id, draftIndex)
+    : null;
+
+  function moveDraft(delta: number) {
+    if (!stop || !dayStops) return;
+    setDraftIndex((previous) => {
+      const current = getStopOrderPreview(dayStops, stop.id, previous);
+      if (!current) return undefined;
+      return Math.max(0, Math.min(current.index + delta, current.total - 1));
+    });
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const cleanName = name.trim();
-    if (!cleanName) {
+    const values = normalizeStopFormValues({ time, name, category, query, note, tagsInput, booked, free });
+    if (!values.name) {
       setError("장소 이름을 입력해 주세요.");
       return;
     }
 
-    const tags = tagsInput
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .slice(0, 10);
-
     await run(
-      () =>
-        onSave({
-          time: time.trim(),
-          name: cleanName,
-          category: category.trim() || "일정",
-          query: query.trim() || cleanName,
-          note: note.trim(),
-          tags,
-          booked,
-          free,
-        }),
+      () => onSave(values, draftIndex),
       "장소를 저장하지 못했습니다.",
     );
   }
@@ -132,13 +108,13 @@ export function StopDialog({
         <>
           {mode === "edit" ? (
             <div className="stop-dialog-actions">
-              {onMove ? (
+              {preview ? (
                 <>
                   <button
                     type="button"
                     className="btn"
-                    disabled={isWorking || !canMoveUp}
-                    onClick={() => run(() => onMove("up"), "요청을 처리하지 못했습니다.", true)}
+                    disabled={isWorking || preview.index === 0}
+                    onClick={() => moveDraft(-1)}
                     aria-label="위로 이동"
                   >
                     <Icon name="arrowUp" size={14} />
@@ -147,8 +123,8 @@ export function StopDialog({
                   <button
                     type="button"
                     className="btn"
-                    disabled={isWorking || !canMoveDown}
-                    onClick={() => run(() => onMove("down"), "요청을 처리하지 못했습니다.", true)}
+                    disabled={isWorking || preview.index === preview.total - 1}
+                    onClick={() => moveDraft(1)}
                     aria-label="아래로 이동"
                   >
                     <Icon name="arrowDown" size={14} />
@@ -190,6 +166,14 @@ export function StopDialog({
       }
     >
       <form id={formId} className="form-grid" onSubmit={handleSubmit}>
+        {preview ? (
+          <div className="stop-order-preview" aria-live="polite" aria-atomic="true">
+            <strong>순서 {preview.index + 1} / {preview.total}</strong>
+            <span>이전 · {preview.previous?.name ?? "없음"}</span>
+            <span>다음 · {preview.next?.name ?? "없음"}</span>
+          </div>
+        ) : null}
+
         <div className="form-row-2">
           <div className="form-field">
             <label htmlFor={`${formId}-time`}>시간 (선택)</label>
