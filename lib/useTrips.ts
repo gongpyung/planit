@@ -150,7 +150,7 @@ export function reconcileServerSnapshot(
 ): Trip {
   if (confirmed.version > response.version) return confirmed;
   const visited = confirmed.visited;
-  const visitedChanged = visitedAtStart !== visited && (
+  const visitedChanged = confirmed.version === response.version && visitedAtStart !== visited && (
     visitedAtStart.length !== visited.length || visitedAtStart.some((entry, i) => entry !== visited[i])
   );
   if (visitedAckAtStart !== latestVisitedAck || visitedChanged) return { ...response, visited };

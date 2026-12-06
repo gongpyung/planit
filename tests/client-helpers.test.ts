@@ -368,6 +368,14 @@ describe("client helpers", () => {
       .toEqual({ ...delayedDrag, visited: ["d1:s1"] });
   });
 
+  it("takes the remote uncheck from the newer of two concurrent list refreshes", () => {
+    const first = { ...sampleTrip, version: 2, visited: ["d1:s1"] };
+    const second = { ...sampleTrip, version: 3, visited: [], title: "새 일정" };
+    const confirmed = reconcileServerSnapshot(first, sampleTrip, sampleTrip.visited, 0, 0);
+    expect(confirmed.visited).toEqual(["d1:s1"]);
+    expect(reconcileServerSnapshot(second, confirmed, sampleTrip.visited, 0, 0)).toBe(second);
+  });
+
   it("accepts server visited changes after a refresh with the original visited entries", () => {
     const refreshed = { ...sampleTrip, visited: [...sampleTrip.visited] };
     const moveResponse = { ...sampleTrip, version: 2, visited: ["d1:s1"] };
