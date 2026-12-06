@@ -132,34 +132,31 @@ function tripToRow(trip: Trip): TripRow {
   };
 }
 
-async function recordRevision(
+const MAX_REVISIONS_PER_TRIP = 20;
+
+async function commitTripMutation(
   db: SupabaseClient,
-  id: string,
-  version: number,
+  current: Trip,
+  updated: Trip,
   label: string,
-  snapshot: RevisionSnapshot,
-  trim = false,
-): Promise<void> {
-  const { error: revErr } = await db.from("trip_revisions").insert({
-    trip_id: id,
-    version,
-    label,
-    snapshot,
+): Promise<Trip> {
+  const { data, error } = await db.rpc("commit_trip_mutation", {
+    p_id: current.id,
+    p_expected_version: current.version,
+    p_title: updated.title,
+    p_destination: updated.destination,
+    p_theme: updated.theme,
+    p_data: tripToData(updated),
+    p_updated_at: updated.updatedAt,
+    p_revision_label: label,
+    p_revision_snapshot: tripToSnapshot(current),
+    p_max_revisions: MAX_REVISIONS_PER_TRIP,
   });
-  if (revErr) throw revErr;
 
-  if (!trim) return;
-
-  const { data: recent } = await db
-    .from("trip_revisions")
-    .select("id")
-    .eq("trip_id", id)
-    .order("id", { ascending: false })
-    .limit(20);
-  if (recent && recent.length === 20) {
-    const oldestKeptId = (recent[recent.length - 1] as { id: number }).id;
-    await db.from("trip_revisions").delete().eq("trip_id", id).lt("id", oldestKeptId);
-  }
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as TripRow | undefined;
+  if (!row) throw new ConflictError();
+  return rowToTrip(row);
 }
 
 const TRIP_DISPLAY_ORDER: Record<string, number> = {
@@ -299,26 +296,7 @@ export function createTripsRepo(
         updatedAt: new Date().toISOString(),
       };
 
-      const { data, error } = await db
-        .from("trips")
-        .update({
-          title: updated.title,
-          destination: updated.destination,
-          theme: updated.theme,
-          data: tripToData(updated),
-          version: updated.version,
-          updated_at: updated.updatedAt,
-        })
-        .eq("id", id)
-        .eq("version", expectedVersion)
-        .select("*")
-        .maybeSingle();
-
-      if (error) throw error;
-      if (!data) throw new ConflictError();
-
-      await recordRevision(db, id, current.version, "여행 정보 수정", tripToSnapshot(current));
-      return rowToTrip(data as TripRow);
+      return commitTripMutation(db, current, updated, "여행 정보 수정");
     },
 
     async deleteTrip(id: string): Promise<void> {
@@ -353,27 +331,9 @@ export function createTripsRepo(
       }
 
       const nextTrip: Trip = { ...result.trip, version: current.version + 1 };
-      const { data, error } = await db
-        .from("trips")
-        .update({
-          title: nextTrip.title,
-          destination: nextTrip.destination,
-          theme: nextTrip.theme,
-          data: tripToData(nextTrip),
-          version: nextTrip.version,
-          updated_at: nextTrip.updatedAt,
-        })
-        .eq("id", id)
-        .eq("version", expectedVersion)
-        .select("*")
-        .maybeSingle();
-
-      if (error) throw error;
-      if (!data) throw new ConflictError();
-
-      await recordRevision(db, id, current.version, label, tripToSnapshot(current), true);
+      const committed = await commitTripMutation(db, current, nextTrip, label);
       return {
-        trip: rowToTrip(data as TripRow),
+        trip: committed,
         applied: result.applied,
         warnings: [...dropped, ...result.warnings],
       };
@@ -384,51 +344,27 @@ export function createTripsRepo(
       if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
       assertEditable(current);
 
-      const { data: rev, error: revErr } = await db
-        .from("trip_revisions")
-        .select("*")
-        .eq("trip_id", id)
-        .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (revErr) throw revErr;
-      if (!rev) throw new NotFoundError("되돌릴 변경 이력이 없습니다.");
-
-      const snap = rev.snapshot as RevisionSnapshot;
-      const nextVersion = current.version + 1;
-      const now = new Date().toISOString();
-
-      const { data, error } = await db
-        .from("trips")
-        .update({
-          title: snap.title ?? current.title,
-          destination: snap.destination ?? current.destination,
-          theme: snap.theme ?? current.theme,
-          data: {
-            eyebrow: snap.eyebrow,
-            startDate: snap.startDate,
-            endDate: snap.endDate,
-            heroImage: snap.heroImage,
-            hotel: snap.hotel,
-            days: snap.days,
-            ...(snap.flights !== undefined ? { flights: snap.flights } : {}),
-            ...(snap.transports !== undefined ? { transports: snap.transports } : {}),
-            ...(snap.tips !== undefined ? { tips: snap.tips } : {}),
-            ...(snap.checklist !== undefined ? { checklist: snap.checklist } : {}),
-          },
-          version: nextVersion,
-          updated_at: now,
-        })
-        .eq("id", id)
-        .eq("version", current.version)
-        .select("*")
-        .maybeSingle();
-
+      const { data, error } = await db.rpc("undo_trip_revision", {
+        p_id: id,
+        p_expected_version: current.version,
+        p_now: new Date().toISOString(),
+      });
       if (error) throw error;
-      if (!data) throw new ConflictError();
-      const { error: revDeleteErr } = await db.from("trip_revisions").delete().eq("id", rev.id);
-      if (revDeleteErr) throw revDeleteErr;
-      return { trip: rowToTrip(data as TripRow), label: rev.label as string };
+
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | { status?: string; trip?: TripRow | null; label?: string | null }
+        | undefined;
+      if (!row || row.status === "trip_not_found") {
+        throw new NotFoundError("여행을 찾을 수 없습니다.");
+      }
+      if (row.status === "conflict") {
+        throw new ConflictError();
+      }
+      if (row.status === "no_revision" || !row.trip) {
+        throw new NotFoundError("되돌릴 변경 이력이 없습니다.");
+      }
+
+      return { trip: rowToTrip(row.trip), label: row.label || "최근 변경" };
     },
 
     async updateVisited(id: string, visited: string[]): Promise<Trip> {

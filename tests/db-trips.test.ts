@@ -22,6 +22,74 @@ function makeInMemorySupabase() {
 
   return {
     tables,
+    async rpc(fn: string, args: Record<string, any>) {
+      if (fn === "commit_trip_mutation") {
+        const row = tables.trips.get(args.p_id);
+        if (!row || row.version !== args.p_expected_version) {
+          return { data: [], error: null };
+        }
+        const nextRow: any = {
+          ...row,
+          title: args.p_title,
+          destination: args.p_destination,
+          theme: args.p_theme,
+          data: args.p_data,
+          version: args.p_expected_version + 1,
+          updated_at: args.p_updated_at,
+        };
+        tables.trips.set(args.p_id, nextRow);
+        tables.trip_revisions.push({
+          id: revSeq++,
+          trip_id: args.p_id,
+          version: args.p_expected_version,
+          label: args.p_revision_label,
+          snapshot: args.p_revision_snapshot,
+        });
+        const maxRevs = Math.max(args.p_max_revisions ?? 20, 1);
+        const keptIds = new Set(
+          tables.trip_revisions
+            .filter((r) => r.trip_id === args.p_id)
+            .sort((a, b) => b.id - a.id)
+            .slice(0, maxRevs)
+            .map((r) => r.id),
+        );
+        tables.trip_revisions = tables.trip_revisions.filter(
+          (r) => r.trip_id !== args.p_id || keptIds.has(r.id),
+        );
+        return { data: [nextRow], error: null };
+      }
+
+      if (fn === "undo_trip_revision") {
+        const row = tables.trips.get(args.p_id);
+        if (!row) return { data: [{ status: "trip_not_found", trip: null, label: null }], error: null };
+        if (row.version !== args.p_expected_version) {
+          return { data: [{ status: "conflict", trip: null, label: null }], error: null };
+        }
+        const revs = tables.trip_revisions
+          .filter((r) => r.trip_id === args.p_id)
+          .sort((a, b) => b.id - a.id);
+        const latest = revs[0];
+        if (!latest) {
+          return { data: [{ status: "no_revision", trip: null, label: null }], error: null };
+        }
+        const snap = latest.snapshot;
+        const { title, destination, theme, ...restData } = snap;
+        const nextRow: any = {
+          ...row,
+          title: title || row.title,
+          destination: destination ?? row.destination,
+          theme: theme || row.theme,
+          data: restData,
+          version: row.version + 1,
+          updated_at: args.p_now,
+        };
+        tables.trips.set(args.p_id, nextRow);
+        tables.trip_revisions = tables.trip_revisions.filter((r) => r.id !== latest.id);
+        return { data: [{ status: "ok", trip: nextRow, label: latest.label }], error: null };
+      }
+
+      throw new Error(`Unexpected rpc ${fn}`);
+    },
     from(name: keyof typeof tables) {
       if (name === "trips") {
         return {
@@ -269,29 +337,24 @@ describe("trips repository", () => {
     const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
 
-    const origFrom = db.from.bind(db);
-    let bumpOnNextUpdate = false;
-    db.from = (name: any) => {
-      const table = origFrom(name);
-      if (name === "trips" && bumpOnNextUpdate) {
-        const origUpdate = table.update;
-        table.update = (patch: any) => {
-          bumpOnNextUpdate = false;
-          const row = db.tables.trips.get("trip-sapporo");
-          if (row) db.tables.trips.set("trip-sapporo", { ...row, version: row.version + 1 });
-          return origUpdate(patch);
-        };
+    const origRpc = db.rpc.bind(db);
+    let bumpOnNextCommit = false;
+    db.rpc = async (fn: string, args: Record<string, any>) => {
+      if (fn === "commit_trip_mutation" && bumpOnNextCommit) {
+        bumpOnNextCommit = false;
+        const row = db.tables.trips.get("trip-sapporo");
+        if (row) db.tables.trips.set("trip-sapporo", { ...row, version: row.version + 1 });
       }
-      return table;
+      return origRpc(fn, args);
     };
 
-    bumpOnNextUpdate = true;
+    bumpOnNextCommit = true;
     await expect(
       repo.applyTripOps("trip-sapporo", 1, [{ op: "set_theme", theme: "sakura" }], "경합 Op"),
     ).rejects.toBeInstanceOf(ConflictError);
     expect(db.tables.trip_revisions).toHaveLength(0);
 
-    bumpOnNextUpdate = true;
+    bumpOnNextCommit = true;
     await expect(
       repo.updateTripMeta("trip-sapporo", 2, { title: "경합 메타" }),
     ).rejects.toBeInstanceOf(ConflictError);
@@ -358,24 +421,23 @@ describe("trips repository", () => {
     ).rejects.toThrow("update failed");
   });
 
-  it("propagates trip_revisions delete error in undoTrip", async () => {
+  it("propagates undo_trip_revision RPC error and leaves trips and revisions untouched", async () => {
     const db = makeInMemorySupabase();
     const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
     await repo.applyTripOps("trip-sapporo", 1, [{ op: "set_theme", theme: "sakura" }], "테마");
 
-    const origFrom = db.from.bind(db);
-    db.from = (name: any) => {
-      const table = origFrom(name);
-      if (name === "trip_revisions") {
-        table.delete = () => ({
-          eq: async () => ({ error: new Error("revision delete failed") }),
-        });
+    const origRpc = db.rpc.bind(db);
+    db.rpc = async (fn: string, args: Record<string, any>) => {
+      if (fn === "undo_trip_revision") {
+        return { data: null, error: new Error("revision delete failed") };
       }
-      return table;
+      return origRpc(fn, args);
     };
 
     await expect(repo.undoTrip("trip-sapporo")).rejects.toThrow("revision delete failed");
+    expect((await repo.getTrip("trip-sapporo"))?.theme).toBe("sakura");
+    expect(db.tables.trip_revisions).toHaveLength(1);
   });
 
   it("blocks edits, ops, undo, and delete for past trips while allowing visited and share links", async () => {
@@ -629,5 +691,46 @@ describe("trips repository", () => {
     expect(res.trip.version).toBe(2);
     expect(res.applied).toBe(1);
     expect(res.warnings).toContain("없는 장소를 삭제하려 해 건너뛰었습니다.");
+  });
+
+  it("trims revisions to 20 during updateTripMeta just like applyTripOps", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+
+    let sapporo = (await repo.getTrip("trip-sapporo"))!;
+    for (let i = 0; i < 23; i++) {
+      sapporo = await repo.updateTripMeta("trip-sapporo", sapporo.version, {
+        title: `삿포로 메타 ${i + 1}`,
+      });
+    }
+
+    const sapporoRevs = db.tables.trip_revisions.filter((r: any) => r.trip_id === "trip-sapporo");
+    expect(sapporoRevs).toHaveLength(20);
+    expect(sapporoRevs[0].version).toBe(4);
+  });
+
+  it("commits applyTripOps via single commit_trip_mutation RPC without direct trip_revisions queries", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+
+    let revisionTableTouches = 0;
+    let commitRpcCalls = 0;
+    const origFrom = db.from.bind(db);
+    const origRpc = db.rpc.bind(db);
+    db.from = (name: any) => {
+      if (name === "trip_revisions") revisionTableTouches += 1;
+      return origFrom(name);
+    };
+    db.rpc = async (fn: string, args: Record<string, any>) => {
+      if (fn === "commit_trip_mutation") commitRpcCalls += 1;
+      return origRpc(fn, args);
+    };
+
+    const res = await repo.applyTripOps("trip-sapporo", 1, [{ op: "set_theme", theme: "ocean" }]);
+    expect(res.trip.theme).toBe("ocean");
+    expect(commitRpcCalls).toBe(1);
+    expect(revisionTableTouches).toBe(0);
   });
 });
