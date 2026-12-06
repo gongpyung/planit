@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dateRange, daysInRange, isPastTrip, monthDay, safeHeroUrl, todayKstIso } from "../format";
 import { newId } from "../ids";
-import { applyOps, coerceTrip } from "../ops";
+import { applyOps, coerceTrip, normalizeOps } from "../ops";
 import { SEED_TRIPS } from "../seed";
-import type { Op, ThemeId, Trip, TripData } from "../types";
+import type { ThemeId, Trip, TripData } from "../types";
 import { getSupabaseAdmin } from "./client";
 
 export class ConflictError extends Error {
@@ -18,6 +18,8 @@ export class ReadOnlyTripError extends Error {
     super(message);
   }
 }
+
+export class ValidationError extends Error {}
 
 export class NotFoundError extends Error {}
 
@@ -332,7 +334,7 @@ export function createTripsRepo(
     async applyTripOps(
       id: string,
       expectedVersion: number,
-      ops: Op[],
+      rawOps: unknown,
       label = "일정 변경",
     ): Promise<{ trip: Trip; applied: number; warnings: string[] }> {
       const current = await this.getTrip(id);
@@ -340,9 +342,14 @@ export function createTripsRepo(
       assertEditable(current);
       if (current.version !== expectedVersion) throw new ConflictError();
 
+      const { ops, dropped } = normalizeOps(rawOps, current);
+      if (ops.length === 0) {
+        throw new ValidationError(dropped[0] || "적용할 변경이 없습니다.");
+      }
+
       const result = applyOps(current, ops);
       if (result.applied === 0) {
-        return { trip: current, applied: 0, warnings: result.warnings };
+        return { trip: current, applied: 0, warnings: [...dropped, ...result.warnings] };
       }
 
       const nextTrip: Trip = { ...result.trip, version: current.version + 1 };
@@ -365,7 +372,11 @@ export function createTripsRepo(
       if (!data) throw new ConflictError();
 
       await recordRevision(db, id, current.version, label, tripToSnapshot(current), true);
-      return { trip: rowToTrip(data as TripRow), applied: result.applied, warnings: result.warnings };
+      return {
+        trip: rowToTrip(data as TripRow),
+        applied: result.applied,
+        warnings: [...dropped, ...result.warnings],
+      };
     },
 
     async undoTrip(id: string): Promise<{ trip: Trip; label: string }> {

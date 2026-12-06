@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createChatRepo } from "@/lib/db/chat";
-import { ConflictError, createTripsRepo, hydrateSeedDefaults, ReadOnlyTripError } from "@/lib/db/trips";
+import {
+  ConflictError,
+  createTripsRepo,
+  hydrateSeedDefaults,
+  NotFoundError,
+  ReadOnlyTripError,
+  ValidationError,
+} from "@/lib/db/trips";
 import { sapporoTrip } from "@/lib/seed/sapporo";
 import type { Trip } from "@/lib/types";
 
@@ -521,5 +528,106 @@ describe("trips repository", () => {
     // Non-seeded trip is untouched
     const other = { ...customSapporo, id: "trip-custom", flights: undefined };
     expect(hydrateSeedDefaults(other)).toBe(other);
+  });
+
+  it("reads trips table exactly once during applyTripOps", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+
+    let tripSelectCount = 0;
+    const origFrom = db.from.bind(db);
+    db.from = (name: any) => {
+      const table = origFrom(name);
+      if (name === "trips") {
+        const origSelect = table.select;
+        table.select = (...args: any[]) => {
+          tripSelectCount += 1;
+          return origSelect(...args);
+        };
+      }
+      return table;
+    };
+
+    const res = await repo.applyTripOps(
+      "trip-sapporo",
+      1,
+      [{ op: "set_theme", theme: "sakura" }],
+      "테마 변경",
+    );
+    expect(res.trip.theme).toBe("sakura");
+    expect(tripSelectCount).toBe(1);
+  });
+
+  it("enforces NotFoundError, ReadOnlyTripError, ConflictError before normalizing ops, and throws ValidationError when no valid ops remain", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-12-01" });
+    await repo.ensureSeeded();
+
+    await expect(
+      repo.applyTripOps("missing-trip", 1, [], "없는 여행"),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    await expect(
+      repo.applyTripOps("trip-sydney", 999, [], "지난 여행"),
+    ).rejects.toBeInstanceOf(ReadOnlyTripError);
+
+    await repo.applyTripOps("trip-sapporo", 1, [{ op: "set_theme", theme: "sakura" }], "버전 증가");
+    await expect(
+      repo.applyTripOps(
+        "trip-sapporo",
+        1,
+        [{ op: "delete_stop", dayId: "deleted-day", stopId: "deleted-stop" }],
+        "구버전 충돌",
+      ),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    await expect(
+      repo.applyTripOps("trip-sapporo", 2, [], "빈 변경"),
+    ).rejects.toThrowError(new ValidationError("적용할 변경이 없습니다."));
+
+    await expect(
+      repo.applyTripOps(
+        "trip-sapporo",
+        2,
+        [{ op: "set_theme", theme: "not-a-theme" }],
+        "잘못된 테마",
+      ),
+    ).rejects.toThrowError(ValidationError);
+
+    try {
+      await repo.applyTripOps(
+        "trip-sapporo",
+        2,
+        [{ op: "set_theme", theme: "not-a-theme" }],
+        "잘못된 테마",
+      );
+    } catch (err) {
+      expect(err).toBeInstanceOf(ValidationError);
+      expect((err as Error).message).toContain("없는 테마 이름");
+    }
+
+    expect(db.tables.trip_revisions.filter((r: any) => r.trip_id === "trip-sapporo")).toHaveLength(1);
+  });
+
+  it("normalizes untrusted rawOps in applyTripOps and returns dropped warnings alongside applied changes", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+
+    const res = await repo.applyTripOps(
+      "trip-sapporo",
+      1,
+      [
+        { op: "set_theme", theme: "sakura" },
+        { op: "delete_stop", dayId: "missing-day", stopId: "missing-stop" },
+      ],
+      "혼합 변경",
+    );
+
+    expect(res.trip.theme).toBe("sakura");
+    expect(res.trip.version).toBe(2);
+    expect(res.applied).toBe(1);
+    expect(res.warnings).toContain("없는 장소를 삭제하려 해 건너뛰었습니다.");
   });
 });

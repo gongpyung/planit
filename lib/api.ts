@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isEditorRequest } from "./auth";
-import { ConflictError, NotFoundError, ReadOnlyTripError } from "./db/trips";
+import { ConflictError, NotFoundError, ReadOnlyTripError, ValidationError } from "./db/trips";
 
 /** Returns a 401 NextResponse when the request lacks a valid editor session, or null if authorized. */
 export async function requireEditor(): Promise<NextResponse | null> {
@@ -24,6 +24,9 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
 
 /** Maps repository domain errors to HTTP status responses. */
 export function repoErrorResponse(error: unknown, fallbackMessage: string): NextResponse {
+  if (error instanceof ValidationError) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
   if (error instanceof ReadOnlyTripError) {
     return NextResponse.json({ error: error.message }, { status: 403 });
   }
