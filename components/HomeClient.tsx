@@ -37,7 +37,6 @@ import {
   toIso,
   tripDisplayTitle,
 } from "@/lib/format";
-import { newId } from "@/lib/ids";
 import { LABELS } from "@/lib/labels";
 import type {
   ChecklistItem,
@@ -58,32 +57,25 @@ import {
   useTrips,
 } from "@/lib/useTrips";
 
-type StopDialogState =
-  | { open: false }
-  | { open: true; mode: "add"; dayId: string }
+type ActiveEditDialog =
+  | { kind: "trip"; mode: "create" | "edit" }
+  | { kind: "stop"; mode: "add"; dayId: string }
   | {
-      open: true;
+      kind: "stop";
       mode: "edit";
       dayId: string;
       stop: Stop;
       stopIndex: number;
       totalStops: number;
-    };
-
-type FlightDialogState =
-  | { open: false }
-  | { open: true; mode: "add" }
-  | { open: true; mode: "edit"; flight: FlightLeg };
-
-type TransportDialogState =
-  | { open: false }
-  | { open: true; mode: "add" }
-  | { open: true; mode: "edit"; transport: TransportInfo };
-
-type TipDialogState =
-  | { open: false }
-  | { open: true; mode: "add" }
-  | { open: true; mode: "edit"; tip: TripTip };
+    }
+  | { kind: "flight"; mode: "add" }
+  | { kind: "flight"; mode: "edit"; flight: FlightLeg }
+  | { kind: "hotel" }
+  | { kind: "transport"; mode: "add" }
+  | { kind: "transport"; mode: "edit"; transport: TransportInfo }
+  | { kind: "tip"; mode: "add" }
+  | { kind: "tip"; mode: "edit"; tip: TripTip }
+  | null;
 
 type ConfirmDialogState = {
   title: string;
@@ -138,15 +130,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   const [chatOpen, setChatOpen] = useState(false);
   const [passcodeOpen, setPasscodeOpen] = useState(false);
   const [pendingUnlockAction, setPendingUnlockAction] = useState<"openChat" | null>(null);
-  const [tripDialog, setTripDialog] = useState<{
-    open: boolean;
-    mode: "create" | "edit";
-  }>({ open: false, mode: "create" });
-  const [stopDialog, setStopDialog] = useState<StopDialogState>({ open: false });
-  const [flightDialog, setFlightDialog] = useState<FlightDialogState>({ open: false });
-  const [hotelDialogOpen, setHotelDialogOpen] = useState(false);
-  const [transportDialog, setTransportDialog] = useState<TransportDialogState>({ open: false });
-  const [tipDialog, setTipDialog] = useState<TipDialogState>({ open: false });
+  const [activeDialog, setActiveDialog] = useState<ActiveEditDialog>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -196,12 +180,9 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   useEffect(() => {
     if (!canEditTrip) {
-      setStopDialog({ open: false });
-      setFlightDialog({ open: false });
-      setHotelDialogOpen(false);
-      setTransportDialog({ open: false });
-      setTipDialog({ open: false });
-      setTripDialog((prev) => (prev.mode === "edit" ? { ...prev, open: false } : prev));
+      setActiveDialog((prev) =>
+        prev?.kind === "trip" && prev.mode === "create" ? prev : null,
+      );
     }
   }, [canEditTrip]);
 
@@ -356,12 +337,9 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     setActiveDay("all");
     setSelectedStop(null);
     setInlineMapStop(null);
-    setStopDialog({ open: false });
-    setFlightDialog({ open: false });
-    setHotelDialogOpen(false);
-    setTransportDialog({ open: false });
-    setTipDialog({ open: false });
-    setTripDialog((prev) => (prev.mode === "edit" ? { ...prev, open: false } : prev));
+    setActiveDialog((prev) =>
+      prev?.kind === "trip" && prev.mode === "create" ? prev : null,
+    );
     setToast(null);
   }
 
@@ -478,7 +456,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   function requestDeleteTrip() {
     if (!activeTrip || !canEditTrip || trips.length <= 1) return;
     const targetTrip = activeTrip;
-    setTripDialog((prev) => ({ ...prev, open: false }));
+    setActiveDialog(null);
     setConfirmState({
       title: "여행 삭제",
       message: `‘${targetTrip.title}’ 여행을 삭제할까요? 일정과 AI 대화 내역이 함께 삭제됩니다.`,
@@ -507,7 +485,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
           {
             op: "add_day",
             day: {
-              id: newId("day"),
               date: nextDate,
               title: `${monthDay(nextDate)} 일정`,
               summary: "",
@@ -564,16 +541,16 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleSaveStop(values: StopFormValues) {
-    if (!activeTrip || !canEditTrip || !stopDialog.open) return;
+    if (!activeTrip || !canEditTrip || activeDialog?.kind !== "stop") return;
 
-    if (stopDialog.mode === "add") {
+    if (activeDialog.mode === "add") {
       const result = await applyOps(
         activeTrip.id,
         [
           {
             op: "add_stop",
-            dayId: stopDialog.dayId,
-            stop: { id: newId("stop"), ...values },
+            dayId: activeDialog.dayId,
+            stop: values,
           },
         ],
         { label: `${values.name} 추가` },
@@ -588,8 +565,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       [
         {
           op: "update_stop",
-          dayId: stopDialog.dayId,
-          stopId: stopDialog.stop.id,
+          dayId: activeDialog.dayId,
+          stopId: activeDialog.stop.id,
           patch: values,
         },
       ],
@@ -600,9 +577,16 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   function requestDeleteStop() {
-    if (!activeTrip || !canEditTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
-    const { dayId, stop } = stopDialog;
-    setStopDialog({ open: false });
+    if (
+      !activeTrip ||
+      !canEditTrip ||
+      activeDialog?.kind !== "stop" ||
+      activeDialog.mode !== "edit"
+    ) {
+      return;
+    }
+    const { dayId, stop } = activeDialog;
+    setActiveDialog(null);
     setConfirmState({
       title: "장소 삭제",
       message: `‘${stop.name}’ 장소를 일정에서 삭제할까요?`,
@@ -619,8 +603,15 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleMoveStop(direction: "up" | "down") {
-    if (!activeTrip || !canEditTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
-    const { dayId, stop, stopIndex } = stopDialog;
+    if (
+      !activeTrip ||
+      !canEditTrip ||
+      activeDialog?.kind !== "stop" ||
+      activeDialog.mode !== "edit"
+    ) {
+      return;
+    }
+    const { dayId, stop, stopIndex } = activeDialog;
     const toIndex = direction === "up" ? stopIndex - 1 : stopIndex + 1;
     const result = await applyOps(
       activeTrip.id,
@@ -632,12 +623,12 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleSaveFlight(values: FlightFormValues) {
-    if (!activeTrip || !canEditTrip || !flightDialog.open) return;
+    if (!activeTrip || !canEditTrip || activeDialog?.kind !== "flight") return;
 
-    if (flightDialog.mode === "add") {
+    if (activeDialog.mode === "add") {
       await applyOps(
         activeTrip.id,
-        [{ op: "add_flight", flight: { id: newId("flight"), ...values } }],
+        [{ op: "add_flight", flight: values }],
         { label: "항공편 추가" },
       );
       showToast("항공편을 추가했습니다.", { canUndo: true });
@@ -646,19 +637,24 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
     await applyOps(
       activeTrip.id,
-      [{ op: "update_flight", flightId: flightDialog.flight.id, patch: values }],
+      [{ op: "update_flight", flightId: activeDialog.flight.id, patch: values }],
       { label: "항공편 수정" },
     );
     showToast("항공편을 수정했습니다.", { canUndo: true });
   }
 
   async function handleDeleteFlight() {
-    if (!activeTrip || !canEditTrip || !flightDialog.open || flightDialog.mode !== "edit") {
+    if (
+      !activeTrip ||
+      !canEditTrip ||
+      activeDialog?.kind !== "flight" ||
+      activeDialog.mode !== "edit"
+    ) {
       return;
     }
     await applyOps(
       activeTrip.id,
-      [{ op: "delete_flight", flightId: flightDialog.flight.id }],
+      [{ op: "delete_flight", flightId: activeDialog.flight.id }],
       { label: "항공편 삭제" },
     );
     showToast("항공편을 삭제했습니다.", { canUndo: true });
@@ -673,12 +669,12 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleSaveTransport(values: TransportFormValues) {
-    if (!activeTrip || !canEditTrip || !transportDialog.open) return;
+    if (!activeTrip || !canEditTrip || activeDialog?.kind !== "transport") return;
 
-    if (transportDialog.mode === "add") {
+    if (activeDialog.mode === "add") {
       await applyOps(
         activeTrip.id,
-        [{ op: "add_transport", transport: { id: newId("transport"), ...values } }],
+        [{ op: "add_transport", transport: values }],
         { label: `${values.title} 추가` },
       );
       showToast("이동 · 핵심 정보를 추가했습니다.", { canUndo: true });
@@ -690,7 +686,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       [
         {
           op: "update_transport",
-          transportId: transportDialog.transport.id,
+          transportId: activeDialog.transport.id,
           patch: values,
         },
       ],
@@ -703,26 +699,26 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (
       !activeTrip ||
       !canEditTrip ||
-      !transportDialog.open ||
-      transportDialog.mode !== "edit"
+      activeDialog?.kind !== "transport" ||
+      activeDialog.mode !== "edit"
     ) {
       return;
     }
     await applyOps(
       activeTrip.id,
-      [{ op: "delete_transport", transportId: transportDialog.transport.id }],
-      { label: `${transportDialog.transport.title} 삭제` },
+      [{ op: "delete_transport", transportId: activeDialog.transport.id }],
+      { label: `${activeDialog.transport.title} 삭제` },
     );
     showToast("이동 · 핵심 정보를 삭제했습니다.", { canUndo: true });
   }
 
   async function handleSaveTip(values: TipFormValues) {
-    if (!activeTrip || !canEditTrip || !tipDialog.open) return;
+    if (!activeTrip || !canEditTrip || activeDialog?.kind !== "tip") return;
 
-    if (tipDialog.mode === "add") {
+    if (activeDialog.mode === "add") {
       await applyOps(
         activeTrip.id,
-        [{ op: "add_tip", tip: { id: newId("tip"), ...values } }],
+        [{ op: "add_tip", tip: values }],
         { label: `${values.title} 팁 추가` },
       );
       showToast("팁을 추가했습니다.", { canUndo: true });
@@ -731,20 +727,25 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
     await applyOps(
       activeTrip.id,
-      [{ op: "update_tip", tipId: tipDialog.tip.id, patch: values }],
+      [{ op: "update_tip", tipId: activeDialog.tip.id, patch: values }],
       { label: `${values.title} 팁 수정` },
     );
     showToast("팁을 수정했습니다.", { canUndo: true });
   }
 
   async function handleDeleteTip() {
-    if (!activeTrip || !canEditTrip || !tipDialog.open || tipDialog.mode !== "edit") {
+    if (
+      !activeTrip ||
+      !canEditTrip ||
+      activeDialog?.kind !== "tip" ||
+      activeDialog.mode !== "edit"
+    ) {
       return;
     }
     await applyOps(
       activeTrip.id,
-      [{ op: "delete_tip", tipId: tipDialog.tip.id }],
-      { label: `${tipDialog.tip.title} 팁 삭제` },
+      [{ op: "delete_tip", tipId: activeDialog.tip.id }],
+      { label: `${activeDialog.tip.title} 팁 삭제` },
     );
     showToast("팁을 삭제했습니다.", { canUndo: true });
   }
@@ -758,7 +759,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (!activeTrip || !canEditTrip) return;
     await applyOps(
       activeTrip.id,
-      [{ op: "add_checklist_item", item: { id: newId("check"), ...item } }],
+      [{ op: "add_checklist_item", item }],
       { label: "체크리스트 항목 추가" },
     );
     showToast("체크리스트 항목을 추가했습니다.", { canUndo: true });
@@ -942,8 +943,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     total: checklistItems.length,
   };
   const stopDialogDayTitle =
-    stopDialog.open
-      ? activeTrip.days.find((d) => d.id === stopDialog.dayId)?.title
+    activeDialog?.kind === "stop"
+      ? activeTrip.days.find((d) => d.id === activeDialog.dayId)?.title
       : undefined;
 
   return (
@@ -958,8 +959,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
           canDelete={trips.length > 1}
           busy={busy}
           onSelectTrip={handleSelectTrip}
-          onNewTrip={() => setTripDialog({ open: true, mode: "create" })}
-          onEditTrip={() => setTripDialog({ open: true, mode: "edit" })}
+          onNewTrip={() => setActiveDialog({ kind: "trip", mode: "create" })}
+          onEditTrip={() => setActiveDialog({ kind: "trip", mode: "edit" })}
           onDuplicateTrip={() => void handleDuplicateTrip()}
           onDeleteTrip={requestDeleteTrip}
           onShareTrip={() => setShareOpen(true)}
@@ -986,14 +987,14 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
             isEditor={canEditTrip}
             checklistDone={checklistProgress.done}
             checklistTotal={checklistProgress.total}
-            onAddFlight={() => setFlightDialog({ open: true, mode: "add" })}
+            onAddFlight={() => setActiveDialog({ kind: "flight", mode: "add" })}
             onEditFlight={(flight) =>
-              setFlightDialog({ open: true, mode: "edit", flight })
+              setActiveDialog({ kind: "flight", mode: "edit", flight })
             }
-            onEditHotel={() => setHotelDialogOpen(true)}
-            onAddTransport={() => setTransportDialog({ open: true, mode: "add" })}
+            onEditHotel={() => setActiveDialog({ kind: "hotel" })}
+            onAddTransport={() => setActiveDialog({ kind: "transport", mode: "add" })}
             onEditTransport={(transport) =>
-              setTransportDialog({ open: true, mode: "edit", transport })
+              setActiveDialog({ kind: "transport", mode: "edit", transport })
             }
             onGoTab={handleSelectTab}
           />
@@ -1050,10 +1051,10 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
                 onSelectStop={handleSelectStop}
                 onCloseInlineMap={() => setInlineMapStop(null)}
                 onToggleVisited={(dayId, stopId) => void handleToggleVisited(dayId, stopId)}
-                onAddStop={(dayId) => setStopDialog({ open: true, mode: "add", dayId })}
+                onAddStop={(dayId) => setActiveDialog({ kind: "stop", mode: "add", dayId })}
                 onEditStop={(dayId, stop, stopIndex, totalStops) =>
-                  setStopDialog({
-                    open: true,
+                  setActiveDialog({
+                    kind: "stop",
                     mode: "edit",
                     dayId,
                     stop,
@@ -1078,8 +1079,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
           <TipsView
             tips={activeTrip.tips ?? []}
             isEditor={canEditTrip}
-            onAddTip={() => setTipDialog({ open: true, mode: "add" })}
-            onEditTip={(tip) => setTipDialog({ open: true, mode: "edit", tip })}
+            onAddTip={() => setActiveDialog({ kind: "tip", mode: "add" })}
+            onEditTip={(tip) => setActiveDialog({ kind: "tip", mode: "edit", tip })}
           />
         ) : null}
 
@@ -1127,77 +1128,105 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       />
 
       <TripDialog
-        open={tripDialog.open}
-        mode={tripDialog.mode}
-        trip={tripDialog.mode === "edit" ? activeTrip : null}
+        open={activeDialog?.kind === "trip"}
+        mode={activeDialog?.kind === "trip" ? activeDialog.mode : "create"}
+        trip={
+          activeDialog?.kind === "trip" && activeDialog.mode === "edit" ? activeTrip : null
+        }
         canDelete={trips.length > 1}
         busy={busy}
-        onClose={() => setTripDialog((prev) => ({ ...prev, open: false }))}
+        onClose={() => setActiveDialog(null)}
         onCreate={handleCreateTrip}
         onUpdate={handleUpdateTrip}
         onDelete={requestDeleteTrip}
       />
 
       <StopDialog
-        open={stopDialog.open}
-        mode={stopDialog.open ? stopDialog.mode : "add"}
+        open={activeDialog?.kind === "stop"}
+        mode={activeDialog?.kind === "stop" ? activeDialog.mode : "add"}
         dayTitle={stopDialogDayTitle}
-        stop={stopDialog.open && stopDialog.mode === "edit" ? stopDialog.stop : null}
-        stopIndex={stopDialog.open && stopDialog.mode === "edit" ? stopDialog.stopIndex : undefined}
-        totalStops={stopDialog.open && stopDialog.mode === "edit" ? stopDialog.totalStops : undefined}
+        stop={activeDialog?.kind === "stop" && activeDialog.mode === "edit" ? activeDialog.stop : null}
+        stopIndex={
+          activeDialog?.kind === "stop" && activeDialog.mode === "edit"
+            ? activeDialog.stopIndex
+            : undefined
+        }
+        totalStops={
+          activeDialog?.kind === "stop" && activeDialog.mode === "edit"
+            ? activeDialog.totalStops
+            : undefined
+        }
         busy={busy}
-        onClose={() => setStopDialog({ open: false })}
+        onClose={() => setActiveDialog(null)}
         onSave={handleSaveStop}
-        onDelete={stopDialog.open && stopDialog.mode === "edit" ? requestDeleteStop : undefined}
-        onMove={stopDialog.open && stopDialog.mode === "edit" ? handleMoveStop : undefined}
+        onDelete={
+          activeDialog?.kind === "stop" && activeDialog.mode === "edit"
+            ? requestDeleteStop
+            : undefined
+        }
+        onMove={
+          activeDialog?.kind === "stop" && activeDialog.mode === "edit"
+            ? handleMoveStop
+            : undefined
+        }
       />
 
       <FlightDialog
-        open={flightDialog.open}
-        mode={flightDialog.open ? flightDialog.mode : "add"}
-        flight={flightDialog.open && flightDialog.mode === "edit" ? flightDialog.flight : null}
+        open={activeDialog?.kind === "flight"}
+        mode={activeDialog?.kind === "flight" ? activeDialog.mode : "add"}
+        flight={
+          activeDialog?.kind === "flight" && activeDialog.mode === "edit"
+            ? activeDialog.flight
+            : null
+        }
         busy={busy}
-        onClose={() => setFlightDialog({ open: false })}
+        onClose={() => setActiveDialog(null)}
         onSave={handleSaveFlight}
         onDelete={
-          flightDialog.open && flightDialog.mode === "edit" ? handleDeleteFlight : undefined
+          activeDialog?.kind === "flight" && activeDialog.mode === "edit"
+            ? handleDeleteFlight
+            : undefined
         }
       />
 
       <HotelDialog
-        open={hotelDialogOpen}
+        open={activeDialog?.kind === "hotel"}
         hotel={activeTrip.hotel}
         busy={busy}
-        onClose={() => setHotelDialogOpen(false)}
+        onClose={() => setActiveDialog(null)}
         onSave={handleSaveHotel}
       />
 
       <TransportDialog
-        open={transportDialog.open}
-        mode={transportDialog.open ? transportDialog.mode : "add"}
+        open={activeDialog?.kind === "transport"}
+        mode={activeDialog?.kind === "transport" ? activeDialog.mode : "add"}
         transport={
-          transportDialog.open && transportDialog.mode === "edit"
-            ? transportDialog.transport
+          activeDialog?.kind === "transport" && activeDialog.mode === "edit"
+            ? activeDialog.transport
             : null
         }
         busy={busy}
-        onClose={() => setTransportDialog({ open: false })}
+        onClose={() => setActiveDialog(null)}
         onSave={handleSaveTransport}
         onDelete={
-          transportDialog.open && transportDialog.mode === "edit"
+          activeDialog?.kind === "transport" && activeDialog.mode === "edit"
             ? handleDeleteTransport
             : undefined
         }
       />
 
       <TipDialog
-        open={tipDialog.open}
-        mode={tipDialog.open ? tipDialog.mode : "add"}
-        tip={tipDialog.open && tipDialog.mode === "edit" ? tipDialog.tip : null}
+        open={activeDialog?.kind === "tip"}
+        mode={activeDialog?.kind === "tip" ? activeDialog.mode : "add"}
+        tip={activeDialog?.kind === "tip" && activeDialog.mode === "edit" ? activeDialog.tip : null}
         busy={busy}
-        onClose={() => setTipDialog({ open: false })}
+        onClose={() => setActiveDialog(null)}
         onSave={handleSaveTip}
-        onDelete={tipDialog.open && tipDialog.mode === "edit" ? handleDeleteTip : undefined}
+        onDelete={
+          activeDialog?.kind === "tip" && activeDialog.mode === "edit"
+            ? handleDeleteTip
+            : undefined
+        }
       />
 
       <ShareModal
