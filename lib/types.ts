@@ -47,6 +47,58 @@ export type Hotel = {
   note?: string;
 };
 
+export const TRIP_TABS = ["summary", "itinerary", "tips", "checklist"] as const;
+export type TripTab = (typeof TRIP_TABS)[number];
+
+export type FlightLeg = {
+  id: string;
+  label: string;
+  airline: string;
+  flightNumber: string;
+  date: string;
+  from: string;
+  to: string;
+  departTime: string;
+  arriveTime: string;
+  duration?: string;
+  terminal?: string;
+  note?: string;
+};
+
+export type TransportInfo = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  tags: string[];
+  details: string[];
+  linkUrl?: string;
+  linkLabel?: string;
+};
+
+export const TIP_TONES = ["neutral", "positive", "warning", "accent"] as const;
+export type TipTone = (typeof TIP_TONES)[number];
+
+export type TripTip = {
+  id: string;
+  category: string;
+  title: string;
+  badge?: string;
+  tone?: TipTone;
+  bullets: string[];
+  location?: string;
+  linkUrl?: string;
+  linkLabel?: string;
+};
+
+export type ChecklistItem = {
+  id: string;
+  category: string;
+  text: string;
+  note?: string;
+  essential?: boolean;
+};
+
 export type TripData = {
   eyebrow: string;
   startDate?: string;
@@ -54,6 +106,10 @@ export type TripData = {
   heroImage: string;
   hotel: Hotel;
   days: Day[];
+  flights?: FlightLeg[];
+  transports?: TransportInfo[];
+  tips?: TripTip[];
+  checklist?: ChecklistItem[];
 };
 
 export type Trip = TripData & {
@@ -73,6 +129,10 @@ export type HotelPatch = Partial<Hotel>;
 export type TripMetaPatch = Partial<
   Pick<Trip, "title" | "destination" | "eyebrow" | "heroImage" | "startDate" | "endDate">
 >;
+export type FlightPatch = Partial<Omit<FlightLeg, "id">>;
+export type TransportPatch = Partial<Omit<TransportInfo, "id">>;
+export type TipPatch = Partial<Omit<TripTip, "id">>;
+export type ChecklistItemPatch = Partial<Omit<ChecklistItem, "id">>;
 
 export type Op =
   | { op: "add_stop"; dayId: string; stop: Stop; index?: number }
@@ -85,7 +145,19 @@ export type Op =
   | { op: "set_travel_mode"; dayId: string; travelMode: TravelMode }
   | { op: "set_theme"; theme: ThemeId }
   | { op: "set_hotel"; patch: HotelPatch }
-  | { op: "set_trip"; patch: TripMetaPatch };
+  | { op: "set_trip"; patch: TripMetaPatch }
+  | { op: "add_flight"; flight: FlightLeg; index?: number }
+  | { op: "update_flight"; flightId: string; patch: FlightPatch }
+  | { op: "delete_flight"; flightId: string }
+  | { op: "add_transport"; transport: TransportInfo; index?: number }
+  | { op: "update_transport"; transportId: string; patch: TransportPatch }
+  | { op: "delete_transport"; transportId: string }
+  | { op: "add_tip"; tip: TripTip; index?: number }
+  | { op: "update_tip"; tipId: string; patch: TipPatch }
+  | { op: "delete_tip"; tipId: string }
+  | { op: "add_checklist_item"; item: ChecklistItem; index?: number }
+  | { op: "update_checklist_item"; itemId: string; patch: ChecklistItemPatch }
+  | { op: "delete_checklist_item"; itemId: string };
 
 export type AgentStep = {
   id: string;

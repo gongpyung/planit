@@ -3,13 +3,17 @@ import {
   addDays,
   dateRange,
   daysInRange,
+  defaultTabForTrip,
   isIsoDate,
   isPastTrip,
+  parseLocationHash,
   safeHeroUrl,
   todayKstIso,
+  tripCountdownBadge,
   tripDisplayTitle,
   tripEndDateIso,
   tripEyebrowDates,
+  tripStartDateIso,
 } from "@/lib/format";
 import { googleRouteUrl, googleSearchUrl } from "@/lib/maps";
 
@@ -123,5 +127,61 @@ describe("format utilities", () => {
     expect(route).toContain("destination=Susukino");
     expect(route).toContain("waypoints=Odori+Park");
     expect(route).toContain("travelmode=transit");
+  });
+
+  it("computes KST countdown badges for upcoming, start-day, ongoing, and past trips", () => {
+    const sapporo = { startDate: "2026-12-17", endDate: "2026-12-20" };
+    expect(tripStartDateIso(sapporo)).toBe("2026-12-17");
+    expect(tripStartDateIso({ days: [{ date: "2026-12-19" }, { date: "2026-12-17" }] })).toBe(
+      "2026-12-17",
+    );
+
+    expect(tripCountdownBadge(sapporo, "2026-12-06")).toEqual({
+      label: "D-11",
+      tone: "upcoming",
+    });
+    expect(tripCountdownBadge(sapporo, "2026-12-17")).toEqual({
+      label: "D-Day",
+      tone: "today",
+    });
+    expect(tripCountdownBadge(sapporo, "2026-12-18")).toEqual({
+      label: "여행 2일차",
+      tone: "ongoing",
+    });
+    expect(tripCountdownBadge(sapporo, "2026-12-20")).toEqual({
+      label: "여행 4일차",
+      tone: "ongoing",
+    });
+    expect(tripCountdownBadge(sapporo, "2026-12-21")).toBeNull();
+    expect(tripCountdownBadge({}, "2026-12-06")).toBeNull();
+  });
+
+  it("picks itinerary as default tab only for past trips with no summary/tips/checklist", () => {
+    const emptyPast = { startDate: "2026-04-30", endDate: "2026-05-05" };
+    expect(defaultTabForTrip(emptyPast, "2026-12-06")).toBe("itinerary");
+
+    const filledPast = {
+      ...emptyPast,
+      tips: [{ id: "t1", category: "결제", title: "팁", bullets: ["내용"] }],
+    };
+    expect(defaultTabForTrip(filledPast, "2026-12-06")).toBe("summary");
+
+    const emptyFuture = { startDate: "2026-12-17", endDate: "2026-12-20" };
+    expect(defaultTabForTrip(emptyFuture, "2026-12-06")).toBe("summary");
+  });
+
+  it("parses both tab hashes and itinerary day/stop deep links", () => {
+    expect(parseLocationHash("#/trip-sapporo/tab/tips")).toEqual({
+      tripId: "trip-sapporo",
+      tab: "tips",
+    });
+    expect(parseLocationHash("#/trip-sapporo/tab/unknown")).toEqual({
+      tripId: "trip-sapporo",
+    });
+    expect(parseLocationHash("#/trip-sapporo/sp-d2/sp-d2-s5")).toEqual({
+      tripId: "trip-sapporo",
+      dayId: "sp-d2",
+      stopId: "sp-d2-s5",
+    });
   });
 });

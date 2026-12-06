@@ -125,6 +125,13 @@ function describeOp(op: Op, trip?: Trip | null): BadgeInfo {
         ariaLabel: "수정",
         detail: `여행 정보 → ${op.patch.title || op.patch.destination || "정보 변경"}`,
       };
+    default:
+      return {
+        className: "is-update",
+        label: "~",
+        ariaLabel: "수정",
+        detail: "여행 정보 변경",
+      };
   }
 }
 

@@ -1,3 +1,5 @@
+import { TRIP_TABS, type TripTab } from "./types";
+
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -118,6 +120,86 @@ export function isPastTrip(
   return Boolean(end && isIsoDate(todayIso) && end < todayIso);
 }
 
+function isoDayDiff(fromIso: string, toIsoValue: string): number {
+  const [y1, m1, d1] = fromIso.split("-").map(Number);
+  const [y2, m2, d2] = toIsoValue.split("-").map(Number);
+  const utc1 = Date.UTC(y1, (m1 ?? 1) - 1, d1 ?? 1);
+  const utc2 = Date.UTC(y2, (m2 ?? 1) - 1, d2 ?? 1);
+  return Math.round((utc2 - utc1) / 86_400_000);
+}
+
+/** Resolve the earliest valid ISO start date for a trip from startDate, days, or endDate. */
+export function tripStartDateIso(trip: {
+  startDate?: string;
+  endDate?: string;
+  days?: Array<{ date?: string }>;
+}): string {
+  if (isIsoDate(trip.startDate)) return trip.startDate;
+  let minDay = "";
+  for (const day of trip.days ?? []) {
+    if (isIsoDate(day.date) && (!minDay || day.date < minDay)) {
+      minDay = day.date;
+    }
+  }
+  if (minDay) return minDay;
+  if (isIsoDate(trip.endDate)) return trip.endDate;
+  return "";
+}
+
+export type CountdownBadge = {
+  label: string;
+  tone: "upcoming" | "today" | "ongoing";
+};
+
+/** Compute the KST D-day or ongoing trip day badge, or null for past/undated trips. */
+export function tripCountdownBadge(
+  trip: {
+    startDate?: string;
+    endDate?: string;
+    days?: Array<{ date?: string }>;
+  },
+  todayIso: string = todayKstIso(),
+): CountdownBadge | null {
+  if (!isIsoDate(todayIso)) return null;
+  const start = tripStartDateIso(trip);
+  const end = tripEndDateIso(trip);
+  if (!start || !end) return null;
+  if (todayIso < start) {
+    return { label: `D-${isoDayDiff(todayIso, start)}`, tone: "upcoming" };
+  }
+  if (todayIso === start) {
+    return { label: "D-Day", tone: "today" };
+  }
+  if (todayIso <= end) {
+    return { label: `여행 ${isoDayDiff(start, todayIso) + 1}일차`, tone: "ongoing" };
+  }
+  return null;
+}
+
+/** Choose the initial tab for a trip: itinerary for empty past trips, summary otherwise. */
+export function defaultTabForTrip(
+  trip: {
+    startDate?: string;
+    endDate?: string;
+    days?: Array<{ date?: string }>;
+    flights?: unknown[];
+    transports?: unknown[];
+    tips?: unknown[];
+    checklist?: unknown[];
+  },
+  todayIso: string = todayKstIso(),
+): TripTab {
+  const hasSupplemental =
+    Boolean(trip.flights?.length) ||
+    Boolean(trip.transports?.length) ||
+    Boolean(trip.tips?.length) ||
+    Boolean(trip.checklist?.length);
+  if (isPastTrip(trip, todayIso) && !hasSupplemental) {
+    return "itinerary";
+  }
+  return "summary";
+}
+
 export function daysInRange(start: string, end: string): string[] {
   if (!isIsoDate(start) || !isIsoDate(end) || end < start) return [];
   const out: string[] = [];
@@ -157,6 +239,7 @@ export function safeHeroUrl(value: unknown): string {
 
 export function parseLocationHash(rawHash: string): {
   tripId?: string;
+  tab?: TripTab;
   dayId?: string;
   stopId?: string;
 } {
@@ -170,11 +253,15 @@ export function parseLocationHash(rawHash: string): {
         return segment;
       }
     });
-    const [tripId, dayId, stopId] = parts;
+    const [tripId, second, third] = parts;
+    if (second === "tab") {
+      const tab = TRIP_TABS.find((candidate) => candidate === third);
+      return tab ? { tripId: tripId || undefined, tab } : { tripId: tripId || undefined };
+    }
     return {
       tripId: tripId || undefined,
-      dayId: dayId || undefined,
-      stopId: stopId || undefined,
+      dayId: second || undefined,
+      stopId: third || undefined,
     };
   } catch {
     return {};
