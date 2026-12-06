@@ -117,6 +117,21 @@ export function applyPendingTravelModes(
   };
 }
 
+/** Overlays pending optimistic travel modes and visited state onto a server trip snapshot. */
+export function applyPendingClientState(
+  trip: Trip,
+  pendingTravels: Iterable<PendingTravelMode>,
+  pendingVisited: string[] | null,
+  afterSeq = 0,
+): Trip {
+  const withTravel = applyPendingTravelModes(trip, pendingTravels, afterSeq);
+  if (pendingVisited === null) return withTravel;
+  return {
+    ...withTravel,
+    visited: pendingVisited,
+  };
+}
+
 async function readJsonSafe<T>(res: Response): Promise<(T & { error?: string }) | null> {
   return (await res.json().catch(() => null)) as (T & { error?: string }) | null;
 }
@@ -178,13 +193,20 @@ export function useTrips(initial?: InitialTripsState) {
     }
     const nextTrips = data.trips;
     serverTripsRef.current = nextTrips;
-    commitTrips(() => nextTrips);
+    const uiTrips = nextTrips.map((t) =>
+      applyPendingClientState(
+        t,
+        pendingTravelRef.current.values(),
+        getCoordinator().getPendingVisited(t.id),
+      ),
+    );
+    commitTrips(() => uiTrips);
     setActiveTripId((prev) =>
       prev && nextTrips.some((t) => t.id === prev) ? prev : (nextTrips[0]?.id ?? ""),
     );
     setError("");
     return nextTrips;
-  }, [commitTrips]);
+  }, [commitTrips, getCoordinator]);
 
   useEffect(() => {
     if (skipInitialFetchRef.current) {
@@ -335,9 +357,10 @@ export function useTrips(initial?: InitialTripsState) {
           serverTripsRef.current = serverTripsRef.current.map((t) =>
             t.id === tripId ? updated : t,
           );
-          const uiTrip = applyPendingTravelModes(
+          const uiTrip = applyPendingClientState(
             updated,
             pendingTravelRef.current.values(),
+            getCoordinator().getPendingVisited(tripId),
           );
           commitTrips((prev) => prev.map((t) => (t.id === tripId ? uiTrip : t)));
           setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
@@ -512,9 +535,10 @@ export function useTrips(initial?: InitialTripsState) {
             if (travelKey && pendingTravelRef.current.get(travelKey)?.seq === mySeq) {
               pendingTravelRef.current.delete(travelKey);
             }
-            const uiTrip = applyPendingTravelModes(
+            const uiTrip = applyPendingClientState(
               updated,
               pendingTravelRef.current.values(),
+              getCoordinator().getPendingVisited(tripId),
               mySeq,
             );
             commitTrips((prev) => prev.map((t) => (t.id === tripId ? uiTrip : t)));
@@ -574,9 +598,10 @@ export function useTrips(initial?: InitialTripsState) {
           serverTripsRef.current = serverTripsRef.current.map((t) =>
             t.id === tripId ? restored : t,
           );
-          const uiTrip = applyPendingTravelModes(
+          const uiTrip = applyPendingClientState(
             restored,
             pendingTravelRef.current.values(),
+            getCoordinator().getPendingVisited(tripId),
           );
           commitTrips((prev) => prev.map((t) => (t.id === tripId ? uiTrip : t)));
           setUndoCounts((prev) => ({

@@ -4,6 +4,7 @@ import type { Trip } from "@/lib/types";
 import { finalizePendingSteps, parseSseBuffer, upsertStep } from "@/lib/useAgentChat";
 import {
   applyOptimisticTravelMode,
+  applyPendingClientState,
   applyPendingTravelModes,
   checklistCheckedKey,
   findTouchedStopIds,
@@ -259,5 +260,39 @@ describe("client helpers", () => {
     expect(forNonTravelOp.days[1].travelMode).toBe("driving");
 
     expect(applyPendingTravelModes(serverTrip, pending, 3)).toBe(serverTrip);
+  });
+
+  it("preserves pending visited and travelMode overrides over a stale server snapshot without mutating server fields", () => {
+    const serverTrip: Trip = {
+      ...sampleTrip,
+      title: "서버 삿포로",
+      version: 7,
+      visited: ["d1:s1"],
+    };
+    const pendingTravels = [
+      { tripId: "trip-1", dayId: "d1", travelMode: "transit" as const, seq: 2 },
+      { tripId: "trip-1", dayId: "d1", travelMode: "driving" as const, seq: 1 },
+    ];
+
+    // With both pending visited and newer pending travelMode (afterSeq = 1)
+    const overlaid = applyPendingClientState(
+      serverTrip,
+      pendingTravels,
+      ["d1:s1", "d1:s2"],
+      1,
+    );
+    expect(overlaid.visited).toEqual(["d1:s1", "d1:s2"]);
+    expect(overlaid.days[0].travelMode).toBe("transit");
+    expect(overlaid.version).toBe(7);
+    expect(overlaid.title).toBe("서버 삿포로");
+    expect(overlaid.days[0].stops).toBe(serverTrip.days[0].stops);
+
+    // Server baseline snapshot remains completely unmutated
+    expect(serverTrip.visited).toEqual(["d1:s1"]);
+    expect(serverTrip.days[0].travelMode).toBe("walking");
+    expect(serverTrip.version).toBe(7);
+
+    // When pendingVisited is null and no pending travelModes qualify, returns original snapshot
+    expect(applyPendingClientState(serverTrip, pendingTravels, null, 2)).toBe(serverTrip);
   });
 });

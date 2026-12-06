@@ -110,6 +110,12 @@ export function createTripMutationCoordinator() {
     return state.activePromise;
   }
 
+  function getPendingVisited(tripId: string): string[] | null {
+    const state = visitedStates.get(tripId);
+    if (!state || (!state.inFlight && !state.dirty)) return null;
+    return state.latestVisited;
+  }
+
   function reset(tripId?: string): void {
     if (tripId) {
       queues.delete(tripId);
@@ -123,6 +129,7 @@ export function createTripMutationCoordinator() {
   return {
     enqueueMutation,
     syncVisited,
+    getPendingVisited,
     reset,
   };
 }

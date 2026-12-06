@@ -362,4 +362,76 @@ describe("tripMutationQueue", () => {
     await expect(pB).rejects.toThrow("stale b failure");
     expect(rollbacks).toEqual([]);
   });
+
+  it("reports pending visited state while in flight or coalesced and returns null after settling, failing, or reset", async () => {
+    const coord = createTripMutationCoordinator();
+    expect(coord.getPendingVisited("trip-a")).toBeNull();
+
+    const gates = [deferred<string[]>(), deferred<string[]>(), deferred<string[]>()];
+    let sendIdx = 0;
+    const send = async () => gates[sendIdx++].promise;
+
+    // 1. In flight + coalesced second toggle + settling
+    const p1 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: () => undefined,
+      onRollback: () => undefined,
+    });
+    expect(coord.getPendingVisited("trip-a")).toEqual(["s1"]);
+    expect(coord.getPendingVisited("trip-other")).toBeNull();
+
+    const p2 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1", "s2"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: () => undefined,
+      onRollback: () => undefined,
+    });
+    expect(coord.getPendingVisited("trip-a")).toEqual(["s1", "s2"]);
+
+    gates[0].resolve(["s1"]);
+    await Promise.resolve();
+    await Promise.resolve();
+    // Trailing sync is now in flight; pending visited still reflects latest optimistic array
+    expect(coord.getPendingVisited("trip-a")).toEqual(["s1", "s2"]);
+
+    gates[1].resolve(["s1", "s2"]);
+    await Promise.all([p1, p2]);
+    expect(coord.getPendingVisited("trip-a")).toBeNull();
+
+    // 2. Failing sync settles to null
+    const pFail = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1", "s2", "s3"],
+      confirmedBaseline: ["s1", "s2"],
+      send,
+      onConfirmed: () => undefined,
+      onRollback: () => undefined,
+    });
+    expect(coord.getPendingVisited("trip-a")).toEqual(["s1", "s2", "s3"]);
+    gates[2].reject(new Error("fail"));
+    await expect(pFail).rejects.toThrow("fail");
+    expect(coord.getPendingVisited("trip-a")).toBeNull();
+
+    // 3. Reset clears pending visited immediately
+    const resetGate = deferred<string[]>();
+    const pReset = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s4"],
+      confirmedBaseline: [],
+      send: () => resetGate.promise,
+      onConfirmed: () => undefined,
+      onRollback: () => undefined,
+    });
+    expect(coord.getPendingVisited("trip-a")).toEqual(["s4"]);
+    coord.reset("trip-a");
+    expect(coord.getPendingVisited("trip-a")).toBeNull();
+    resetGate.resolve(["s4"]);
+    await pReset;
+    expect(coord.getPendingVisited("trip-a")).toBeNull();
+  });
 });
