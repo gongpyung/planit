@@ -4,6 +4,7 @@ import type { Trip } from "@/lib/types";
 import { finalizePendingSteps, parseSseBuffer, upsertStep } from "@/lib/useAgentChat";
 import {
   applyOptimisticTravelMode,
+  applyPendingTravelModes,
   checklistCheckedKey,
   findTouchedStopIds,
   mergeVisitedOnly,
@@ -225,5 +226,38 @@ describe("client helpers", () => {
     expect(next[0].days[0].travelMode).toBe("transit");
     expect(next[0].version).toBe(1);
     expect(applyOptimisticTravelMode([sampleTrip], "missing", "d1", "driving")).toEqual([sampleTrip]);
+  });
+
+  it("overlays only newer pending travel modes for the matching trip onto server snapshots", () => {
+    const serverTrip: Trip = {
+      ...sampleTrip,
+      version: 2,
+      days: [
+        ...sampleTrip.days,
+        {
+          id: "d2",
+          date: "2026-12-18",
+          title: "2일차",
+          summary: "",
+          travelMode: "walking",
+          stops: [],
+        },
+      ],
+    };
+    const pending = [
+      { tripId: "trip-1", dayId: "d1", travelMode: "transit" as const, seq: 1 },
+      { tripId: "trip-1", dayId: "d2", travelMode: "driving" as const, seq: 3 },
+      { tripId: "trip-2", dayId: "d1", travelMode: "driving" as const, seq: 5 },
+    ];
+
+    const afterSeq1 = applyPendingTravelModes(serverTrip, pending, 1);
+    expect(afterSeq1.days[0].travelMode).toBe("walking");
+    expect(afterSeq1.days[1].travelMode).toBe("driving");
+
+    const forNonTravelOp = applyPendingTravelModes(serverTrip, pending);
+    expect(forNonTravelOp.days[0].travelMode).toBe("transit");
+    expect(forNonTravelOp.days[1].travelMode).toBe("driving");
+
+    expect(applyPendingTravelModes(serverTrip, pending, 3)).toBe(serverTrip);
   });
 });

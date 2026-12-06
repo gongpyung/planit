@@ -88,6 +88,35 @@ export function applyOptimisticTravelMode(
   });
 }
 
+export type PendingTravelMode = {
+  tripId: string;
+  dayId: string;
+  travelMode: TravelMode;
+  seq: number;
+};
+
+/** Overlays pending optimistic travel modes newer than afterSeq onto a server trip snapshot. */
+export function applyPendingTravelModes(
+  trip: Trip,
+  pending: Iterable<PendingTravelMode>,
+  afterSeq = 0,
+): Trip {
+  const overrides = new Map<string, TravelMode>();
+  for (const entry of pending) {
+    if (entry.tripId === trip.id && entry.seq > afterSeq) {
+      overrides.set(entry.dayId, entry.travelMode);
+    }
+  }
+  if (overrides.size === 0) return trip;
+  return {
+    ...trip,
+    days: trip.days.map((d) => {
+      const mode = overrides.get(d.id);
+      return mode !== undefined ? { ...d, travelMode: mode } : d;
+    }),
+  };
+}
+
 async function readJsonSafe<T>(res: Response): Promise<(T & { error?: string }) | null> {
   return (await res.json().catch(() => null)) as (T & { error?: string }) | null;
 }
@@ -110,10 +139,25 @@ export function useTrips(initial?: InitialTripsState) {
   const [undoCounts, setUndoCounts] = useState<Record<string, number>>({});
   const [localVisitedByTrip, setLocalVisitedByTrip] = useState<Record<string, string[]>>({});
 
-  const tripsRef = useRef<Trip[]>([]);
-  tripsRef.current = trips;
-  const coordinatorRef = useRef(createTripMutationCoordinator());
+  const tripsRef = useRef<Trip[]>(initial?.trips ?? []);
+  const serverTripsRef = useRef<Trip[]>(initial?.trips ?? []);
+  const coordinatorRef = useRef<ReturnType<typeof createTripMutationCoordinator> | null>(null);
+  const pendingTravelRef = useRef<Map<string, PendingTravelMode>>(new Map());
+  const travelSeqRef = useRef(0);
   const skipInitialFetchRef = useRef(Boolean(initial));
+
+  const getCoordinator = useCallback(() => {
+    if (!coordinatorRef.current) {
+      coordinatorRef.current = createTripMutationCoordinator();
+    }
+    return coordinatorRef.current;
+  }, []);
+
+  const commitTrips = useCallback((updater: (prev: Trip[]) => Trip[]) => {
+    const next = updater(tripsRef.current);
+    tripsRef.current = next;
+    setTrips(next);
+  }, []);
 
   const activeTrip = trips.find((t) => t.id === activeTripId) ?? trips[0] ?? null;
 
@@ -133,13 +177,14 @@ export function useTrips(initial?: InitialTripsState) {
       throw new Error(data?.error || "여행 목록을 불러오지 못했습니다.");
     }
     const nextTrips = data.trips;
-    setTrips(nextTrips);
+    serverTripsRef.current = nextTrips;
+    commitTrips(() => nextTrips);
     setActiveTripId((prev) =>
       prev && nextTrips.some((t) => t.id === prev) ? prev : (nextTrips[0]?.id ?? ""),
     );
     setError("");
     return nextTrips;
-  }, []);
+  }, [commitTrips]);
 
   useEffect(() => {
     if (skipInitialFetchRef.current) {
@@ -168,7 +213,8 @@ export function useTrips(initial?: InitialTripsState) {
           throw new Error(tripsResult.data?.error || "여행 목록을 불러오지 못했습니다.");
         }
         const loaded = tripsResult.data.trips;
-        setTrips(loaded);
+        serverTripsRef.current = loaded;
+        commitTrips(() => loaded);
         setActiveTripId((prev) =>
           prev && loaded.some((t) => t.id === prev) ? prev : (loaded[0]?.id ?? ""),
         );
@@ -185,7 +231,7 @@ export function useTrips(initial?: InitialTripsState) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [commitTrips]);
 
   useEffect(() => {
     if (isEditor || !activeTrip?.id) return;
@@ -257,20 +303,21 @@ export function useTrips(initial?: InitialTripsState) {
         const data = await readJsonSafe<{ trip?: Trip }>(res);
         if (!data?.trip) throw new Error("생성된 여행 응답이 올바르지 않습니다.");
         const created = data.trip;
-        setTrips((prev) => [...prev, created]);
+        serverTripsRef.current = [...serverTripsRef.current, created];
+        commitTrips((prev) => [...prev, created]);
         setActiveTripId(created.id);
         setUndoCounts((prev) => ({ ...prev, [created.id]: 0 }));
         setError("");
         return created;
       }),
-    [handleApiError, withBusy],
+    [commitTrips, handleApiError, withBusy],
   );
 
   const updateTripMeta = useCallback(
     async (tripId: string, values: TripFormValues): Promise<Trip> =>
       withBusy(() =>
-        coordinatorRef.current.enqueueMutation(tripId, async () => {
-          const current = tripsRef.current.find((t) => t.id === tripId);
+        getCoordinator().enqueueMutation(tripId, async () => {
+          const current = serverTripsRef.current.find((t) => t.id === tripId);
           if (!current) throw new Error("여행을 찾을 수 없습니다.");
 
           const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, {
@@ -285,13 +332,20 @@ export function useTrips(initial?: InitialTripsState) {
           const data = await readJsonSafe<{ trip?: Trip }>(res);
           if (!data?.trip) throw new Error("수정된 여행 응답이 올바르지 않습니다.");
           const updated = data.trip;
-          setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
+          serverTripsRef.current = serverTripsRef.current.map((t) =>
+            t.id === tripId ? updated : t,
+          );
+          const uiTrip = applyPendingTravelModes(
+            updated,
+            pendingTravelRef.current.values(),
+          );
+          commitTrips((prev) => prev.map((t) => (t.id === tripId ? uiTrip : t)));
           setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
           setError("");
           return updated;
         }),
       ),
-    [handleApiError, withBusy],
+    [commitTrips, getCoordinator, handleApiError, withBusy],
   );
 
   const duplicateTrip = useCallback(
@@ -339,13 +393,14 @@ export function useTrips(initial?: InitialTripsState) {
         const data = await readJsonSafe<{ trips?: Trip[] }>(res);
         const created = data?.trips?.[0];
         if (!created) throw new Error("복제된 여행 응답이 올바르지 않습니다.");
-        setTrips((prev) => [...prev, created]);
+        serverTripsRef.current = [...serverTripsRef.current, created];
+        commitTrips((prev) => [...prev, created]);
         setActiveTripId(created.id);
         setUndoCounts((prev) => ({ ...prev, [created.id]: 0 }));
         setError("");
         return created;
       }),
-    [handleApiError, withBusy],
+    [commitTrips, handleApiError, withBusy],
   );
 
   const deleteTrip = useCallback(
@@ -355,8 +410,9 @@ export function useTrips(initial?: InitialTripsState) {
           method: "DELETE",
         });
         if (!res.ok) return handleApiError(res, "여행을 삭제하지 못했습니다.");
+        serverTripsRef.current = serverTripsRef.current.filter((t) => t.id !== tripId);
         const remaining = tripsRef.current.filter((t) => t.id !== tripId);
-        setTrips(remaining);
+        commitTrips(() => remaining);
         setActiveTripId((curr) =>
           curr === tripId ? (remaining[0]?.id ?? "") : curr,
         );
@@ -367,7 +423,7 @@ export function useTrips(initial?: InitialTripsState) {
         });
         setError("");
       }),
-    [handleApiError, withBusy],
+    [commitTrips, handleApiError, withBusy],
   );
 
   const importTrips = useCallback(
@@ -382,12 +438,13 @@ export function useTrips(initial?: InitialTripsState) {
         const data = await readJsonSafe<{ trips?: Trip[] }>(res);
         const added = data?.trips ?? [];
         if (added.length === 0) throw new Error("가져올 수 있는 여행 데이터가 없습니다.");
-        setTrips((prev) => [...prev, ...added]);
+        serverTripsRef.current = [...serverTripsRef.current, ...added];
+        commitTrips((prev) => [...prev, ...added]);
         setActiveTripId(added[0].id);
         setError("");
         return added;
       }),
-    [handleApiError, withBusy],
+    [commitTrips, handleApiError, withBusy],
   );
 
   const applyOps = useCallback(
@@ -398,24 +455,33 @@ export function useTrips(initial?: InitialTripsState) {
     ): Promise<{ trip: Trip; applied: number; warnings: string[]; touchedStopIds: string[] }> => {
       const travelOp =
         ops.length === 1 && ops[0].op === "set_travel_mode" ? ops[0] : null;
-      const previousTravelMode = travelOp
-        ? tripsRef.current
-            .find((t) => t.id === tripId)
-            ?.days.find((d) => d.id === travelOp.dayId)?.travelMode
-        : undefined;
+      const travelKey = travelOp ? `${tripId}:${travelOp.dayId}` : null;
+      const mySeq = travelOp ? ++travelSeqRef.current : 0;
 
-      if (travelOp && previousTravelMode !== undefined) {
-        setTrips((prev) =>
+      if (travelOp && travelKey) {
+        pendingTravelRef.current.set(travelKey, {
+          tripId,
+          dayId: travelOp.dayId,
+          travelMode: travelOp.travelMode,
+          seq: mySeq,
+        });
+        commitTrips((prev) =>
           applyOptimisticTravelMode(prev, tripId, travelOp.dayId, travelOp.travelMode),
         );
       }
 
       return withBusy(() =>
-        coordinatorRef.current.enqueueMutation(tripId, async () => {
-          const current = tripsRef.current.find((t) => t.id === tripId);
-          if (!current) throw new Error("여행을 찾을 수 없습니다.");
+        getCoordinator().enqueueMutation(tripId, async () => {
+          let baselineTravelMode: TravelMode | undefined;
+          let is409 = false;
 
           try {
+            const current = serverTripsRef.current.find((t) => t.id === tripId);
+            if (!current) throw new Error("여행을 찾을 수 없습니다.");
+            baselineTravelMode = travelOp
+              ? current.days.find((d) => d.id === travelOp.dayId)?.travelMode
+              : undefined;
+
             const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/apply`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -426,7 +492,10 @@ export function useTrips(initial?: InitialTripsState) {
                 proposalMessageId: options?.proposalMessageId,
               }),
             });
-            if (!res.ok) return await handleApiError(res, "일정을 반영하지 못했습니다.");
+            if (!res.ok) {
+              is409 = res.status === 409;
+              return await handleApiError(res, "일정을 반영하지 못했습니다.");
+            }
             const data = await readJsonSafe<{
               trip?: Trip;
               applied?: number;
@@ -437,7 +506,18 @@ export function useTrips(initial?: InitialTripsState) {
             const applied = data.applied ?? 0;
             const touchedStopIds = findTouchedStopIds(current, updated);
 
-            setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
+            serverTripsRef.current = serverTripsRef.current.map((t) =>
+              t.id === tripId ? updated : t,
+            );
+            if (travelKey && pendingTravelRef.current.get(travelKey)?.seq === mySeq) {
+              pendingTravelRef.current.delete(travelKey);
+            }
+            const uiTrip = applyPendingTravelModes(
+              updated,
+              pendingTravelRef.current.values(),
+              mySeq,
+            );
+            commitTrips((prev) => prev.map((t) => (t.id === tripId ? uiTrip : t)));
             if (applied > 0) {
               setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
             }
@@ -449,24 +529,32 @@ export function useTrips(initial?: InitialTripsState) {
               touchedStopIds,
             };
           } catch (err) {
-            if (travelOp && previousTravelMode !== undefined) {
-              setTrips((prev) =>
-                applyOptimisticTravelMode(prev, tripId, travelOp.dayId, previousTravelMode),
-              );
+            if (
+              travelOp &&
+              travelKey &&
+              pendingTravelRef.current.get(travelKey)?.seq === mySeq
+            ) {
+              pendingTravelRef.current.delete(travelKey);
+              if (!is409 && baselineTravelMode !== undefined) {
+                const rollbackTravelMode = baselineTravelMode;
+                commitTrips((prev) =>
+                  applyOptimisticTravelMode(prev, tripId, travelOp.dayId, rollbackTravelMode),
+                );
+              }
             }
             throw err;
           }
         }),
       );
     },
-    [handleApiError, withBusy],
+    [commitTrips, getCoordinator, handleApiError, withBusy],
   );
 
   const undo = useCallback(
     async (tripId: string): Promise<{ trip: Trip; label: string; touchedStopIds: string[] }> =>
       withBusy(() =>
-        coordinatorRef.current.enqueueMutation(tripId, async () => {
-          const current = tripsRef.current.find((t) => t.id === tripId);
+        getCoordinator().enqueueMutation(tripId, async () => {
+          const current = serverTripsRef.current.find((t) => t.id === tripId);
           const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/undo`, {
             method: "POST",
           });
@@ -483,7 +571,14 @@ export function useTrips(initial?: InitialTripsState) {
           const restored = data.trip;
           const touchedStopIds = current ? findTouchedStopIds(current, restored) : [];
 
-          setTrips((prev) => prev.map((t) => (t.id === tripId ? restored : t)));
+          serverTripsRef.current = serverTripsRef.current.map((t) =>
+            t.id === tripId ? restored : t,
+          );
+          const uiTrip = applyPendingTravelModes(
+            restored,
+            pendingTravelRef.current.values(),
+          );
+          commitTrips((prev) => prev.map((t) => (t.id === tripId ? uiTrip : t)));
           setUndoCounts((prev) => ({
             ...prev,
             [tripId]: Math.max(0, (prev[tripId] ?? 1) - 1),
@@ -496,7 +591,7 @@ export function useTrips(initial?: InitialTripsState) {
           };
         }),
       ),
-    [handleApiError, withBusy],
+    [commitTrips, getCoordinator, handleApiError, withBusy],
   );
 
   const getVisited = useCallback(
@@ -532,9 +627,9 @@ export function useTrips(initial?: InitialTripsState) {
         ? prevVisited.filter((item) => item !== key)
         : [...prevVisited, key];
 
-      setTrips((prev) => mergeVisitedOnly(prev, tripId, nextVisited));
+      commitTrips((prev) => mergeVisitedOnly(prev, tripId, nextVisited));
 
-      await coordinatorRef.current.syncVisited({
+      await getCoordinator().syncVisited({
         tripId,
         optimisticVisited: nextVisited,
         confirmedBaseline: prevVisited,
@@ -551,14 +646,19 @@ export function useTrips(initial?: InitialTripsState) {
           return data?.trip?.visited ?? visitedPayload;
         },
         onConfirmed: (confirmedVisited) => {
-          setTrips((prev) => mergeVisitedOnly(prev, tripId, confirmedVisited));
+          serverTripsRef.current = mergeVisitedOnly(
+            serverTripsRef.current,
+            tripId,
+            confirmedVisited,
+          );
+          commitTrips((prev) => mergeVisitedOnly(prev, tripId, confirmedVisited));
         },
         onRollback: (baselineVisited) => {
-          setTrips((prev) => mergeVisitedOnly(prev, tripId, baselineVisited));
+          commitTrips((prev) => mergeVisitedOnly(prev, tripId, baselineVisited));
         },
       });
     },
-    [handleApiError, isEditor, localVisitedByTrip],
+    [commitTrips, getCoordinator, handleApiError, isEditor, localVisitedByTrip],
   );
 
   const toggleVisited = useCallback(
