@@ -1,3 +1,4 @@
+import { Type } from "@google/genai";
 import { describe, expect, it } from "vitest";
 import { normalizeOps, OP_LIMITS } from "@/lib/ops";
 import {
@@ -60,6 +61,23 @@ const sampleTrip: Trip = {
   checklist: [{ id: "ck1", category: "의류", text: "방한부츠" }],
 };
 
+function assertObjectSchemasHaveProperties(schema: unknown, path = "parameters") {
+  if (!schema || typeof schema !== "object") return;
+  const node = schema as Record<string, unknown>;
+  if (node.type === Type.OBJECT) {
+    const props = node.properties as Record<string, unknown> | undefined;
+    expect(props && typeof props === "object" ? Object.keys(props).length : 0, `${path} must have non-empty properties`).toBeGreaterThan(0);
+  }
+  if (node.properties && typeof node.properties === "object") {
+    for (const [key, child] of Object.entries(node.properties as Record<string, unknown>)) {
+      assertObjectSchemasHaveProperties(child, `${path}.properties.${key}`);
+    }
+  }
+  if (node.items) {
+    assertObjectSchemasHaveProperties(node.items, `${path}.items`);
+  }
+}
+
 describe("ops catalog", () => {
   it("formats all 23 Op variants via describeOp without missing cases", () => {
     const allOps: Op[] = [
@@ -104,7 +122,8 @@ describe("ops catalog", () => {
     }
     expect(itemProps.hotel.properties).toHaveProperty("lat");
     expect(itemProps.hotel.properties).toHaveProperty("lng");
-    expect(itemProps).toHaveProperty("patch");
+    expect(itemProps).not.toHaveProperty("patch");
+    assertObjectSchemasHaveProperties(decl.parameters);
   });
 
   it("classifies proposal apply toast notices across stops, tips, checklist, summary, and set_theme", () => {

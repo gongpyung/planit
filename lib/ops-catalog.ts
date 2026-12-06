@@ -172,7 +172,6 @@ export function buildPatchToolDeclaration(): FunctionDeclaration {
               itemId: { type: Type.STRING },
               index: { type: Type.NUMBER },
               toIndex: { type: Type.NUMBER },
-              patch: { type: Type.OBJECT, description: "Partial update fields for update_* / set_hotel / set_trip ops" },
               stop: STOP_SCHEMA,
               day: DAY_SCHEMA,
               flight: FLIGHT_SCHEMA,
