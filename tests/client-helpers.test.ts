@@ -10,6 +10,7 @@ import {
   findTouchedStopIds,
   mergeVisitedOnly,
   readLocalVisited,
+  shouldRollbackPendingTravel,
   visitedLocalKey,
   visitedStopKey,
   writeLocalVisited,
@@ -294,5 +295,17 @@ describe("client helpers", () => {
 
     // When pendingVisited is null and no pending travelModes qualify, returns original snapshot
     expect(applyPendingClientState(serverTrip, pendingTravels, null, 2)).toBe(serverTrip);
+  });
+
+  it("decides optimistic travelMode rollback across 409 refresh, non-409 failure, and newer pending taps", () => {
+    // 409 clears mySeq before refreshTrips, so activeSeq is undefined and rollback is skipped
+    expect(shouldRollbackPendingTravel(undefined, 1, true)).toBe(false);
+    // Non-409 HTTP error clears mySeq before catch, so rollback still runs
+    expect(shouldRollbackPendingTravel(undefined, 1, false)).toBe(true);
+    // Network throw with mySeq still active rolls back
+    expect(shouldRollbackPendingTravel(1, 1, false)).toBe(true);
+    // Superseded by a newer tap (activeSeq > mySeq) never rolls back over the newer optimistic state
+    expect(shouldRollbackPendingTravel(2, 1, false)).toBe(false);
+    expect(shouldRollbackPendingTravel(2, 1, true)).toBe(false);
   });
 });

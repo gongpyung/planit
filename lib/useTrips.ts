@@ -132,6 +132,16 @@ export function applyPendingClientState(
   };
 }
 
+/** Returns true when a failed optimistic travel-mode update should roll back to baseline. */
+export function shouldRollbackPendingTravel(
+  activeSeq: number | undefined,
+  mySeq: number,
+  is409: boolean,
+): boolean {
+  if (is409) return false;
+  return !(activeSeq !== undefined && activeSeq > mySeq);
+}
+
 async function readJsonSafe<T>(res: Response): Promise<(T & { error?: string }) | null> {
   return (await res.json().catch(() => null)) as (T & { error?: string }) | null;
 }
@@ -517,6 +527,9 @@ export function useTrips(initial?: InitialTripsState) {
             });
             if (!res.ok) {
               is409 = res.status === 409;
+              if (travelKey && pendingTravelRef.current.get(travelKey)?.seq === mySeq) {
+                pendingTravelRef.current.delete(travelKey);
+              }
               return await handleApiError(res, "일정을 반영하지 못했습니다.");
             }
             const data = await readJsonSafe<{
@@ -553,18 +566,19 @@ export function useTrips(initial?: InitialTripsState) {
               touchedStopIds,
             };
           } catch (err) {
+            const activeEntry = travelKey ? pendingTravelRef.current.get(travelKey) : undefined;
+            if (travelKey && activeEntry?.seq === mySeq) {
+              pendingTravelRef.current.delete(travelKey);
+            }
             if (
               travelOp &&
-              travelKey &&
-              pendingTravelRef.current.get(travelKey)?.seq === mySeq
+              baselineTravelMode !== undefined &&
+              shouldRollbackPendingTravel(activeEntry?.seq, mySeq, is409)
             ) {
-              pendingTravelRef.current.delete(travelKey);
-              if (!is409 && baselineTravelMode !== undefined) {
-                const rollbackTravelMode = baselineTravelMode;
-                commitTrips((prev) =>
-                  applyOptimisticTravelMode(prev, tripId, travelOp.dayId, rollbackTravelMode),
-                );
-              }
+              const rollbackTravelMode = baselineTravelMode;
+              commitTrips((prev) =>
+                applyOptimisticTravelMode(prev, tripId, travelOp.dayId, rollbackTravelMode),
+              );
             }
             throw err;
           }
