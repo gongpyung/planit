@@ -3,8 +3,10 @@ import { parseLocationHash } from "@/lib/format";
 import type { Trip } from "@/lib/types";
 import { finalizePendingSteps, parseSseBuffer, upsertStep } from "@/lib/useAgentChat";
 import {
+  applyOptimisticTravelMode,
   checklistCheckedKey,
   findTouchedStopIds,
+  mergeVisitedOnly,
   readLocalVisited,
   visitedLocalKey,
   visitedStopKey,
@@ -203,5 +205,25 @@ describe("client helpers", () => {
     expect(afterServer).toHaveLength(1);
     expect(afterServer[0].id).toBe("step-1");
     expect(afterServer[0].queries).toEqual(["부천 날씨"]);
+  });
+
+  it("merges only visited entries without clobbering concurrent trip edits", () => {
+    const editedSample: Trip = {
+      ...sampleTrip,
+      title: "수정된 삿포로",
+      version: 5,
+    };
+    const next = mergeVisitedOnly([editedSample], "trip-1", ["d1:s1"]);
+    expect(next[0].visited).toEqual(["d1:s1"]);
+    expect(next[0].title).toBe("수정된 삿포로");
+    expect(next[0].version).toBe(5);
+    expect(next[0].days).toBe(editedSample.days);
+  });
+
+  it("optimistically updates travelMode only for the targeted trip and day", () => {
+    const next = applyOptimisticTravelMode([sampleTrip], "trip-1", "d1", "transit");
+    expect(next[0].days[0].travelMode).toBe("transit");
+    expect(next[0].version).toBe(1);
+    expect(applyOptimisticTravelMode([sampleTrip], "missing", "d1", "driving")).toEqual([sampleTrip]);
   });
 });

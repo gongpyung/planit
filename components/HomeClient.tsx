@@ -1114,7 +1114,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         onClear={handleClearChat}
         onApplyProposal={handleApplyProposal}
         onDismissProposal={handleDismissProposal}
-        onUndo={canEditTrip && canUndo ? handleUndo : undefined}
+        onUndo={canEditTrip && canUndo && !busy ? handleUndo : undefined}
       />
 
       <PasscodeModal
@@ -1245,6 +1245,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
             <button
               type="button"
               className="toast__action"
+              disabled={busy}
               onClick={() => {
                 setToast(null);
                 void handleUndo();

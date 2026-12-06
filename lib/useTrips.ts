@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { TripFormValues } from "@/components/TripDialog";
 import { addDays, dateRange, isPastTrip, todayKstIso, tripDisplayTitle } from "@/lib/format";
 import { newId } from "@/lib/ids";
-import type { Op, Trip } from "@/lib/types";
+import { createTripMutationCoordinator } from "@/lib/tripMutationQueue";
+import type { Op, TravelMode, Trip } from "@/lib/types";
 
 export function visitedLocalKey(tripId: string): string {
   return `planit.visited.local.${tripId}`;
@@ -66,6 +67,27 @@ export function findTouchedStopIds(prevTrip: Trip, nextTrip: Trip): string[] {
   return touched;
 }
 
+/** Updates only the visited array on the matching trip without clobbering other concurrent fields. */
+export function mergeVisitedOnly(trips: Trip[], tripId: string, visited: string[]): Trip[] {
+  return trips.map((t) => (t.id === tripId ? { ...t, visited } : t));
+}
+
+/** Optimistically updates travelMode on a single day within the matching trip. */
+export function applyOptimisticTravelMode(
+  trips: Trip[],
+  tripId: string,
+  dayId: string,
+  travelMode: TravelMode,
+): Trip[] {
+  return trips.map((t) => {
+    if (t.id !== tripId) return t;
+    return {
+      ...t,
+      days: t.days.map((d) => (d.id === dayId ? { ...d, travelMode } : d)),
+    };
+  });
+}
+
 async function readJsonSafe<T>(res: Response): Promise<(T & { error?: string }) | null> {
   return (await res.json().catch(() => null)) as (T & { error?: string }) | null;
 }
@@ -90,6 +112,7 @@ export function useTrips(initial?: InitialTripsState) {
 
   const tripsRef = useRef<Trip[]>([]);
   tripsRef.current = trips;
+  const coordinatorRef = useRef(createTripMutationCoordinator());
   const skipInitialFetchRef = useRef(Boolean(initial));
 
   const activeTrip = trips.find((t) => t.id === activeTripId) ?? trips[0] ?? null;
@@ -245,27 +268,29 @@ export function useTrips(initial?: InitialTripsState) {
 
   const updateTripMeta = useCallback(
     async (tripId: string, values: TripFormValues): Promise<Trip> =>
-      withBusy(async () => {
-        const current = tripsRef.current.find((t) => t.id === tripId);
-        if (!current) throw new Error("여행을 찾을 수 없습니다.");
+      withBusy(() =>
+        coordinatorRef.current.enqueueMutation(tripId, async () => {
+          const current = tripsRef.current.find((t) => t.id === tripId);
+          if (!current) throw new Error("여행을 찾을 수 없습니다.");
 
-        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            expectedVersion: current.version,
-            ...values,
-          }),
-        });
-        if (!res.ok) return handleApiError(res, "여행 정보를 저장하지 못했습니다.");
-        const data = await readJsonSafe<{ trip?: Trip }>(res);
-        if (!data?.trip) throw new Error("수정된 여행 응답이 올바르지 않습니다.");
-        const updated = data.trip;
-        setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
-        setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
-        setError("");
-        return updated;
-      }),
+          const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              expectedVersion: current.version,
+              ...values,
+            }),
+          });
+          if (!res.ok) return handleApiError(res, "여행 정보를 저장하지 못했습니다.");
+          const data = await readJsonSafe<{ trip?: Trip }>(res);
+          if (!data?.trip) throw new Error("수정된 여행 응답이 올바르지 않습니다.");
+          const updated = data.trip;
+          setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
+          setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
+          setError("");
+          return updated;
+        }),
+      ),
     [handleApiError, withBusy],
   );
 
@@ -370,79 +395,107 @@ export function useTrips(initial?: InitialTripsState) {
       tripId: string,
       ops: Op[],
       options?: { label?: string; proposalMessageId?: string },
-    ): Promise<{ trip: Trip; applied: number; warnings: string[]; touchedStopIds: string[] }> =>
-      withBusy(async () => {
-        const current = tripsRef.current.find((t) => t.id === tripId);
-        if (!current) throw new Error("여행을 찾을 수 없습니다.");
+    ): Promise<{ trip: Trip; applied: number; warnings: string[]; touchedStopIds: string[] }> => {
+      const travelOp =
+        ops.length === 1 && ops[0].op === "set_travel_mode" ? ops[0] : null;
+      const previousTravelMode = travelOp
+        ? tripsRef.current
+            .find((t) => t.id === tripId)
+            ?.days.find((d) => d.id === travelOp.dayId)?.travelMode
+        : undefined;
 
-        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/apply`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            expectedVersion: current.version,
-            ops,
-            label: options?.label,
-            proposalMessageId: options?.proposalMessageId,
-          }),
-        });
-        if (!res.ok) return handleApiError(res, "일정을 반영하지 못했습니다.");
-        const data = await readJsonSafe<{
-          trip?: Trip;
-          applied?: number;
-          warnings?: string[];
-        }>(res);
-        if (!data?.trip) throw new Error("반영된 일정 응답이 올바르지 않습니다.");
-        const updated = data.trip;
-        const applied = data.applied ?? 0;
-        const touchedStopIds = findTouchedStopIds(current, updated);
+      if (travelOp && previousTravelMode !== undefined) {
+        setTrips((prev) =>
+          applyOptimisticTravelMode(prev, tripId, travelOp.dayId, travelOp.travelMode),
+        );
+      }
 
-        setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
-        if (applied > 0) {
-          setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
-        }
-        setError("");
-        return {
-          trip: updated,
-          applied,
-          warnings: data.warnings ?? [],
-          touchedStopIds,
-        };
-      }),
+      return withBusy(() =>
+        coordinatorRef.current.enqueueMutation(tripId, async () => {
+          const current = tripsRef.current.find((t) => t.id === tripId);
+          if (!current) throw new Error("여행을 찾을 수 없습니다.");
+
+          try {
+            const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/apply`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                expectedVersion: current.version,
+                ops,
+                label: options?.label,
+                proposalMessageId: options?.proposalMessageId,
+              }),
+            });
+            if (!res.ok) return await handleApiError(res, "일정을 반영하지 못했습니다.");
+            const data = await readJsonSafe<{
+              trip?: Trip;
+              applied?: number;
+              warnings?: string[];
+            }>(res);
+            if (!data?.trip) throw new Error("반영된 일정 응답이 올바르지 않습니다.");
+            const updated = data.trip;
+            const applied = data.applied ?? 0;
+            const touchedStopIds = findTouchedStopIds(current, updated);
+
+            setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
+            if (applied > 0) {
+              setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
+            }
+            setError("");
+            return {
+              trip: updated,
+              applied,
+              warnings: data.warnings ?? [],
+              touchedStopIds,
+            };
+          } catch (err) {
+            if (travelOp && previousTravelMode !== undefined) {
+              setTrips((prev) =>
+                applyOptimisticTravelMode(prev, tripId, travelOp.dayId, previousTravelMode),
+              );
+            }
+            throw err;
+          }
+        }),
+      );
+    },
     [handleApiError, withBusy],
   );
 
   const undo = useCallback(
     async (tripId: string): Promise<{ trip: Trip; label: string; touchedStopIds: string[] }> =>
-      withBusy(async () => {
-        const current = tripsRef.current.find((t) => t.id === tripId);
-        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/undo`, {
-          method: "POST",
-        });
-        if (res.status === 404) {
-          setUndoCounts((prev) => ({ ...prev, [tripId]: 0 }));
-          const data = await readJsonSafe<Record<string, unknown>>(res);
-          const message =
-            typeof data?.error === "string" ? data.error : "되돌릴 변경 이력이 없습니다.";
-          throw new Error(message);
-        }
-        if (!res.ok) return handleApiError(res, "되돌리기에 실패했습니다.");
-        const data = await readJsonSafe<{ trip?: Trip; label?: string }>(res);
-        if (!data?.trip) throw new Error("되돌리기 응답이 올바르지 않습니다.");
-        const restored = data.trip;
-        const touchedStopIds = current ? findTouchedStopIds(current, restored) : [];
+      withBusy(() =>
+        coordinatorRef.current.enqueueMutation(tripId, async () => {
+          const current = tripsRef.current.find((t) => t.id === tripId);
+          const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/undo`, {
+            method: "POST",
+          });
+          if (res.status === 404) {
+            setUndoCounts((prev) => ({ ...prev, [tripId]: 0 }));
+            const data = await readJsonSafe<Record<string, unknown>>(res);
+            const message =
+              typeof data?.error === "string" ? data.error : "되돌릴 변경 이력이 없습니다.";
+            throw new Error(message);
+          }
+          if (!res.ok) return handleApiError(res, "되돌리기에 실패했습니다.");
+          const data = await readJsonSafe<{ trip?: Trip; label?: string }>(res);
+          if (!data?.trip) throw new Error("되돌리기 응답이 올바르지 않습니다.");
+          const restored = data.trip;
+          const touchedStopIds = current ? findTouchedStopIds(current, restored) : [];
 
-        setTrips((prev) => prev.map((t) => (t.id === tripId ? restored : t)));
-        setUndoCounts((prev) => ({
-          ...prev,
-          [tripId]: Math.max(0, (prev[tripId] ?? 1) - 1),
-        }));
-        setError("");
-        return {
-          trip: restored,
-          label: data.label || "최근 변경",
-          touchedStopIds,
-        };
-      }),
+          setTrips((prev) => prev.map((t) => (t.id === tripId ? restored : t)));
+          setUndoCounts((prev) => ({
+            ...prev,
+            [tripId]: Math.max(0, (prev[tripId] ?? 1) - 1),
+          }));
+          setError("");
+          return {
+            trip: restored,
+            label: data.label || "최근 변경",
+            touchedStopIds,
+          };
+        }),
+      ),
     [handleApiError, withBusy],
   );
 
@@ -479,33 +532,31 @@ export function useTrips(initial?: InitialTripsState) {
         ? prevVisited.filter((item) => item !== key)
         : [...prevVisited, key];
 
-      setTrips((prev) =>
-        prev.map((t) => (t.id === tripId ? { ...t, visited: nextVisited } : t)),
-      );
+      setTrips((prev) => mergeVisitedOnly(prev, tripId, nextVisited));
 
-      try {
-        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/visited`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ visited: nextVisited }),
-        });
-        if (!res.ok) {
-          setTrips((prev) =>
-            prev.map((t) => (t.id === tripId ? { ...t, visited: prevVisited } : t)),
-          );
-          await handleApiError(res, errorMessage);
-          return;
-        }
-        const data = await readJsonSafe<{ trip?: Trip }>(res);
-        if (data?.trip) {
-          setTrips((prev) => prev.map((t) => (t.id === tripId ? data.trip! : t)));
-        }
-      } catch (err) {
-        setTrips((prev) =>
-          prev.map((t) => (t.id === tripId ? { ...t, visited: prevVisited } : t)),
-        );
-        throw err;
-      }
+      await coordinatorRef.current.syncVisited({
+        tripId,
+        optimisticVisited: nextVisited,
+        confirmedBaseline: prevVisited,
+        send: async (visitedPayload) => {
+          const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/visited`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ visited: visitedPayload }),
+          });
+          if (!res.ok) {
+            return handleApiError(res, errorMessage);
+          }
+          const data = await readJsonSafe<{ trip?: Trip }>(res);
+          return data?.trip?.visited ?? visitedPayload;
+        },
+        onConfirmed: (confirmedVisited) => {
+          setTrips((prev) => mergeVisitedOnly(prev, tripId, confirmedVisited));
+        },
+        onRollback: (baselineVisited) => {
+          setTrips((prev) => mergeVisitedOnly(prev, tripId, baselineVisited));
+        },
+      });
     },
     [handleApiError, isEditor, localVisitedByTrip],
   );
