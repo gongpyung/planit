@@ -160,6 +160,15 @@ describe("Mode 1 API auth guards and validation", () => {
       ).status,
     ).toBe(400);
 
+    expect(
+      (
+        await updateTrip(
+          makeJsonReq("PATCH", JSON.stringify({ expectedVersion: 1.5, title: "X" })),
+          ctx,
+        )
+      ).status,
+    ).toBe(400);
+
     mockTripsRepo.applyTripOps.mockRejectedValueOnce(new ConflictError());
     expect(
       (

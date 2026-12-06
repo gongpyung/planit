@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dateRange, daysInRange, isPastTrip, monthDay, safeHeroUrl, todayKstIso } from "../format";
 import { newId } from "../ids";
-import { applyOps, coerceTrip, normalizeOps } from "../ops";
+import { applyOps, applyTripMetaPatch, coerceTrip, normalizeOps, normalizeTripMetaPatch } from "../ops";
 import { SEED_TRIPS } from "../seed";
 import type { ThemeId, Trip, TripData } from "../types";
 import { getSupabaseAdmin } from "./client";
@@ -275,19 +275,12 @@ export function createTripsRepo(
       assertEditable(current);
       if (current.version !== expectedVersion) throw new ConflictError();
 
-      const nextHotelName = patch.hotelName?.trim();
-      const nextStart = patch.startDate ?? current.startDate;
-      const nextEnd = patch.endDate ?? current.endDate;
-      const datesChanged = nextStart !== current.startDate || nextEnd !== current.endDate;
+      const metaPatch = normalizeTripMetaPatch(patch);
+      const patched = applyTripMetaPatch(current, metaPatch);
+      const nextHotelName = patch.hotelName?.trim().slice(0, 120);
 
       const updated: Trip = {
-        ...current,
-        title: patch.title?.trim() || current.title,
-        destination: patch.destination !== undefined ? patch.destination.trim() : current.destination,
-        startDate: nextStart,
-        endDate: nextEnd,
-        eyebrow: datesChanged && nextStart && nextEnd ? dateRange(nextStart, nextEnd) : current.eyebrow,
-        heroImage: patch.heroImage !== undefined ? safeHeroUrl(patch.heroImage) : current.heroImage,
+        ...patched,
         theme: patch.theme ?? current.theme,
         hotel: nextHotelName
           ? { ...current.hotel, name: nextHotelName, displayName: nextHotelName, query: nextHotelName }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readJsonObject, repoErrorResponse, requireEditor } from "@/lib/api";
+import { parseExpectedVersion, readJsonObject, repoErrorResponse, requireEditor } from "@/lib/api";
 import { defaultTripsRepo } from "@/lib/db/trips";
 import { isIsoDate } from "@/lib/format";
 import { isThemeId } from "@/lib/themes";
@@ -10,12 +10,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { id } = await params;
   const body = await readJsonObject(request);
-  if (!body || typeof body.expectedVersion !== "number" || !Number.isFinite(body.expectedVersion)) {
+  const expectedVersion = parseExpectedVersion(body);
+  if (!body || expectedVersion === null) {
     return NextResponse.json({ error: "expectedVersion이 필요합니다." }, { status: 400 });
   }
 
   try {
-    const trip = await defaultTripsRepo().updateTripMeta(id, body.expectedVersion, {
+    const trip = await defaultTripsRepo().updateTripMeta(id, expectedVersion, {
       title: typeof body.title === "string" ? body.title : undefined,
       destination: typeof body.destination === "string" ? body.destination : undefined,
       startDate: isIsoDate(body.startDate) ? body.startDate : undefined,

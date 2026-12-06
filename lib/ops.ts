@@ -1,4 +1,4 @@
-import { addDays, isIsoDate, monthDay, safeHeroUrl } from "./format";
+import { addDays, dateRange, isIsoDate, monthDay, safeHeroUrl } from "./format";
 import { newId } from "./ids";
 import { isThemeId } from "./themes";
 import {
@@ -193,7 +193,7 @@ function hotelPatchFrom(raw: unknown): HotelPatch {
   return patch;
 }
 
-function tripPatchFrom(raw: unknown): TripMetaPatch {
+export function normalizeTripMetaPatch(raw: unknown): TripMetaPatch {
   const patch: TripMetaPatch = {};
   if (!raw || typeof raw !== "object") return patch;
   const s = raw as Record<string, unknown>;
@@ -203,16 +203,32 @@ function tripPatchFrom(raw: unknown): TripMetaPatch {
   if (title !== undefined) patch.title = title;
   if (destination !== undefined) patch.destination = destination;
   if (eyebrow !== undefined) patch.eyebrow = eyebrow;
-  if (typeof s.heroImage === "string") {
-    if (s.heroImage.trim() === "") patch.heroImage = "";
-    else {
-      const safe = safeHeroUrl(s.heroImage);
-      if (safe) patch.heroImage = safe;
-    }
-  }
+  const heroImage = safeUrlPatch(s.heroImage);
+  if (heroImage !== undefined) patch.heroImage = heroImage;
   if (isIsoDate(s.startDate)) patch.startDate = s.startDate;
   if (isIsoDate(s.endDate)) patch.endDate = s.endDate;
   return patch;
+}
+
+export function applyTripMetaPatch(trip: Trip, patch: TripMetaPatch): Trip {
+  const nextStart = patch.startDate ?? trip.startDate;
+  const rawEnd = patch.endDate ?? trip.endDate;
+  const nextEnd = nextStart && rawEnd && rawEnd < nextStart ? nextStart : rawEnd;
+  const datesChanged = nextStart !== trip.startDate || nextEnd !== trip.endDate;
+  const nextEyebrow =
+    patch.eyebrow !== undefined
+      ? patch.eyebrow
+      : datesChanged && nextStart && nextEnd
+        ? dateRange(nextStart, nextEnd)
+        : trip.eyebrow;
+
+  return {
+    ...trip,
+    ...patch,
+    startDate: nextStart,
+    endDate: nextEnd,
+    eyebrow: nextEyebrow,
+  };
 }
 
 function flightFrom(raw: unknown, preserveId = false): FlightLeg | null {
@@ -564,7 +580,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
         break;
       }
       case "set_trip": {
-        const patch = tripPatchFrom(source.trip ?? source.patch);
+        const patch = normalizeTripMetaPatch(source.trip ?? source.patch);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 여행 정보 수정을 건너뛰었습니다.");
           break;
@@ -894,7 +910,7 @@ export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
         break;
       }
       case "set_trip": {
-        working = { ...working, ...op.patch };
+        working = applyTripMetaPatch(working, op.patch);
         applied += 1;
         break;
       }

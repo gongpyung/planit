@@ -733,4 +733,26 @@ describe("trips repository", () => {
     expect(commitRpcCalls).toBe(1);
     expect(revisionTableTouches).toBe(0);
   });
+
+  it("applies identical length caps, date clamping, and heroImage sanitization in updateTripMeta", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+
+    const longTitle = "가".repeat(150);
+    const updated = await repo.updateTripMeta("trip-sapporo", 1, {
+      title: longTitle,
+      startDate: "2027-02-10",
+      endDate: "2027-02-01",
+      heroImage: "javascript:alert(1)",
+      hotelName: "나".repeat(150),
+    });
+
+    expect(updated.title).toHaveLength(120);
+    expect(updated.hotel.name).toHaveLength(120);
+    expect(updated.startDate).toBe("2027-02-10");
+    expect(updated.endDate).toBe("2027-02-10");
+    expect(updated.eyebrow).toBe("2027년 2월 10일 - 2월 10일");
+    expect(updated.heroImage).toBe(sapporoTrip.heroImage);
+  });
 });

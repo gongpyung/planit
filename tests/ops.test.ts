@@ -297,4 +297,16 @@ describe("ops engine", () => {
     expect(limitRes.ops).toHaveLength(20);
     expect(limitRes.dropped).toHaveLength(2);
   });
+
+  it("recalculates eyebrow and clamps endDate when set_trip updates trip dates", () => {
+    const { ops, dropped } = normalizeOps(
+      [{ op: "set_trip", trip: { startDate: "2027-01-10", endDate: "2027-01-05" } }],
+      baseTrip,
+    );
+    expect(dropped).toEqual([]);
+    const res = applyOps(baseTrip, ops);
+    expect(res.trip.startDate).toBe("2027-01-10");
+    expect(res.trip.endDate).toBe("2027-01-10");
+    expect(res.trip.eyebrow).toBe("2027년 1월 10일 - 1월 10일");
+  });
 });

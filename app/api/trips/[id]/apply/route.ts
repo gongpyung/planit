@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readJsonObject, repoErrorResponse, requireEditor } from "@/lib/api";
+import { parseExpectedVersion, readJsonObject, repoErrorResponse, requireEditor } from "@/lib/api";
 import { defaultChatRepo } from "@/lib/db/chat";
 import { defaultTripsRepo } from "@/lib/db/trips";
 
@@ -9,13 +9,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const { id } = await params;
   const body = await readJsonObject(request);
-  if (!body || typeof body.expectedVersion !== "number" || !Number.isInteger(body.expectedVersion)) {
+  const expectedVersion = parseExpectedVersion(body);
+  if (!body || expectedVersion === null) {
     return NextResponse.json({ error: "expectedVersion과 ops가 필요합니다." }, { status: 400 });
   }
 
   try {
     const label = typeof body.label === "string" && body.label.trim() ? body.label.trim() : "일정 변경";
-    const result = await defaultTripsRepo().applyTripOps(id, body.expectedVersion, body.ops, label);
+    const result = await defaultTripsRepo().applyTripOps(id, expectedVersion, body.ops, label);
     const warnings = [...result.warnings];
     if (typeof body.proposalMessageId === "string" && body.proposalMessageId) {
       try {

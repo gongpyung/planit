@@ -22,6 +22,14 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
   return body as Record<string, unknown>;
 }
 
+/** Parses a strict integer expectedVersion from a JSON body, or returns null. */
+export function parseExpectedVersion(body: Record<string, unknown> | null): number | null {
+  if (!body || typeof body.expectedVersion !== "number" || !Number.isInteger(body.expectedVersion)) {
+    return null;
+  }
+  return body.expectedVersion;
+}
+
 /** Maps repository domain errors to HTTP status responses. */
 export function repoErrorResponse(error: unknown, fallbackMessage: string): NextResponse {
   if (error instanceof ValidationError) {
