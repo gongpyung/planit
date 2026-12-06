@@ -159,6 +159,23 @@ export type Op =
   | { op: "update_checklist_item"; itemId: string; patch: ChecklistItemPatch }
   | { op: "delete_checklist_item"; itemId: string };
 
+export type OpInput =
+  | Exclude<
+      Op,
+      | { op: "add_stop" }
+      | { op: "add_day" }
+      | { op: "add_flight" }
+      | { op: "add_transport" }
+      | { op: "add_tip" }
+      | { op: "add_checklist_item" }
+    >
+  | { op: "add_stop"; dayId: string; stop: Omit<Stop, "id"> & { id?: string }; index?: number }
+  | { op: "add_day"; day: Omit<Day, "id"> & { id?: string }; index?: number }
+  | { op: "add_flight"; flight: Omit<FlightLeg, "id"> & { id?: string }; index?: number }
+  | { op: "add_transport"; transport: Omit<TransportInfo, "id"> & { id?: string }; index?: number }
+  | { op: "add_tip"; tip: Omit<TripTip, "id"> & { id?: string }; index?: number }
+  | { op: "add_checklist_item"; item: Omit<ChecklistItem, "id"> & { id?: string }; index?: number };
+
 export type AgentStep = {
   id: string;
   tool:

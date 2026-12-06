@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { addDays, dateRange, isIsoDate, safeHeroUrl, toIso, tripDisplayTitle } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
 import type { ThemeId, Trip } from "@/lib/types";
+import { useDialogSubmit } from "@/lib/useDialogSubmit";
 import { Modal } from "./Modal";
 
 export type TripFormValues = {
@@ -52,12 +53,10 @@ export function TripDialog({
   const [hotelName, setHotelName] = useState("");
   const [theme, setTheme] = useState<ThemeId>("airbnb");
   const [heroImage, setHeroImage] = useState("");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { error, setError, isWorking, run } = useDialogSubmit({ open, busy, onClose });
 
   useEffect(() => {
     if (!open) return;
-    setError("");
     if (mode === "edit" && trip) {
       setTitle(tripDisplayTitle(trip));
       setDestination(trip.destination);
@@ -78,7 +77,6 @@ export function TripDialog({
     setHeroImage("");
   }, [open, mode, trip]);
 
-  const isWorking = busy || submitting;
   const previewRange =
     isIsoDate(startDate) && isIsoDate(endDate) && endDate >= startDate
       ? dateRange(startDate, endDate)
@@ -116,34 +114,10 @@ export function TripDialog({
       heroImage: validHero,
     };
 
-    setError("");
-    setSubmitting(true);
-    try {
-      if (mode === "create") {
-        await onCreate?.(values);
-      } else {
-        await onUpdate?.(values);
-      }
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "여행 정보를 저장하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!onDelete) return;
-    setError("");
-    setSubmitting(true);
-    try {
-      await onDelete();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "여행을 삭제하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
+    await run(
+      () => (mode === "create" ? onCreate?.(values) : onUpdate?.(values)),
+      "여행 정보를 저장하지 못했습니다.",
+    );
   }
 
   return (
@@ -158,7 +132,7 @@ export function TripDialog({
               type="button"
               className="btn btn--danger"
               disabled={isWorking}
-              onClick={handleDelete}
+              onClick={() => void run(onDelete, "여행을 삭제하지 못했습니다.")}
             >
               삭제
             </button>

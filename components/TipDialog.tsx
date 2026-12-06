@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { safeHeroUrl } from "@/lib/format";
 import { TIP_TONES, type TipTone, type TripTip } from "@/lib/types";
+import { useDialogSubmit } from "@/lib/useDialogSubmit";
 import { Modal } from "./Modal";
 
 const TIP_CATEGORY_PRESETS = [
@@ -61,12 +62,10 @@ export function TipDialog({
   const [location, setLocation] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [linkLabel, setLinkLabel] = useState("");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { error, setError, isWorking, run } = useDialogSubmit({ open, busy, onClose });
 
   useEffect(() => {
     if (!open) return;
-    setError("");
     if (mode === "edit" && tip) {
       setCategory(tip.category);
       setTitle(tip.title);
@@ -87,8 +86,6 @@ export function TipDialog({
     setLinkUrl("");
     setLinkLabel("");
   }, [open, mode, tip]);
-
-  const isWorking = busy || submitting;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -111,39 +108,20 @@ export function TipDialog({
       .filter(Boolean)
       .slice(0, 12);
 
-    setError("");
-    setSubmitting(true);
-    try {
-      await onSave({
-        category: category.trim() || "일반",
-        title: cleanTitle,
-        badge: badge.trim(),
-        tone,
-        bullets,
-        location: location.trim(),
-        linkUrl: validLinkUrl,
-        linkLabel: linkLabel.trim(),
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "여행 팁을 저장하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!onDelete) return;
-    setError("");
-    setSubmitting(true);
-    try {
-      await onDelete();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "여행 팁을 삭제하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
+    await run(
+      () =>
+        onSave({
+          category: category.trim() || "일반",
+          title: cleanTitle,
+          badge: badge.trim(),
+          tone,
+          bullets,
+          location: location.trim(),
+          linkUrl: validLinkUrl,
+          linkLabel: linkLabel.trim(),
+        }),
+      "여행 팁을 저장하지 못했습니다.",
+    );
   }
 
   return (
@@ -158,7 +136,7 @@ export function TipDialog({
               type="button"
               className="btn btn--danger"
               disabled={isWorking}
-              onClick={() => void handleDelete()}
+              onClick={() => void run(onDelete, "여행 팁을 삭제하지 못했습니다.")}
             >
               삭제
             </button>

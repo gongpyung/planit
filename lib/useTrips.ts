@@ -5,7 +5,7 @@ import type { TripFormValues } from "@/components/TripDialog";
 import { addDays, dateRange, isPastTrip, todayKstIso, tripDisplayTitle } from "@/lib/format";
 import { newId } from "@/lib/ids";
 import { createTripMutationCoordinator } from "@/lib/tripMutationQueue";
-import type { Op, TravelMode, Trip } from "@/lib/types";
+import type { OpInput, TravelMode, Trip } from "@/lib/types";
 
 export function visitedLocalKey(tripId: string): string {
   return `planit.visited.local.${tripId}`;
@@ -450,7 +450,7 @@ export function useTrips(initial?: InitialTripsState) {
   const applyOps = useCallback(
     async (
       tripId: string,
-      ops: Op[],
+      ops: OpInput[],
       options?: { label?: string; proposalMessageId?: string },
     ): Promise<{ trip: Trip; applied: number; warnings: string[]; touchedStopIds: string[] }> => {
       const travelOp =

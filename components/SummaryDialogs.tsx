@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { safeHeroUrl } from "@/lib/format";
 import type { FlightLeg, Hotel, TransportInfo } from "@/lib/types";
+import { useDialogSubmit } from "@/lib/useDialogSubmit";
 import { Modal } from "./Modal";
 
 export type FlightFormValues = {
@@ -116,12 +117,10 @@ export function FlightDialog({
   const [duration, setDuration] = useState("");
   const [terminal, setTerminal] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { error, setError, isWorking, run } = useDialogSubmit({ open, busy, onClose });
 
   useEffect(() => {
     if (!open) return;
-    setError("");
     if (mode === "edit" && flight) {
       setLabel(flight.label);
       setAirline(flight.airline);
@@ -149,8 +148,6 @@ export function FlightDialog({
     setNote("");
   }, [open, mode, flight]);
 
-  const isWorking = busy || submitting;
-
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const cleanFlightNumber = flightNumber.trim();
@@ -161,42 +158,23 @@ export function FlightDialog({
       return;
     }
 
-    setError("");
-    setSubmitting(true);
-    try {
-      await onSave({
-        label: label.trim() || "항공편",
-        airline: airline.trim(),
-        flightNumber: cleanFlightNumber,
-        date: date.trim(),
-        from: cleanFrom,
-        to: cleanTo,
-        departTime: departTime.trim(),
-        arriveTime: arriveTime.trim(),
-        duration: duration.trim(),
-        terminal: terminal.trim(),
-        note: note.trim(),
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "항공편을 저장하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!onDelete) return;
-    setError("");
-    setSubmitting(true);
-    try {
-      await onDelete();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "항공편을 삭제하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
+    await run(
+      () =>
+        onSave({
+          label: label.trim() || "항공편",
+          airline: airline.trim(),
+          flightNumber: cleanFlightNumber,
+          date: date.trim(),
+          from: cleanFrom,
+          to: cleanTo,
+          departTime: departTime.trim(),
+          arriveTime: arriveTime.trim(),
+          duration: duration.trim(),
+          terminal: terminal.trim(),
+          note: note.trim(),
+        }),
+      "항공편을 저장하지 못했습니다.",
+    );
   }
 
   return (
@@ -210,7 +188,11 @@ export function FlightDialog({
           submitLabel={mode === "add" ? "추가" : "저장"}
           busy={isWorking}
           onClose={onClose}
-          onDelete={mode === "edit" && onDelete ? () => void handleDelete() : undefined}
+          onDelete={
+            mode === "edit" && onDelete
+              ? () => void run(onDelete, "항공편을 삭제하지 못했습니다.")
+              : undefined
+          }
         />
       }
     >
@@ -382,20 +364,16 @@ export function HotelDialog({
   const [address, setAddress] = useState("");
   const [query, setQuery] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { error, setError, isWorking, run } = useDialogSubmit({ open, busy, onClose });
 
   useEffect(() => {
     if (!open) return;
-    setError("");
     setDisplayName(hotel?.displayName ?? "");
     setName(hotel?.name ?? "");
     setAddress(hotel?.address ?? "");
     setQuery(hotel?.query ?? "");
     setNote(hotel?.note ?? "");
   }, [open, hotel]);
-
-  const isWorking = busy || submitting;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -410,22 +388,17 @@ export function HotelDialog({
     const resolvedDisplay = cleanDisplay || cleanName;
     const resolvedQuery = query.trim() || resolvedName;
 
-    setError("");
-    setSubmitting(true);
-    try {
-      await onSave({
-        displayName: resolvedDisplay,
-        name: resolvedName,
-        address: address.trim(),
-        query: resolvedQuery,
-        note: note.trim(),
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "숙소 정보를 저장하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
+    await run(
+      () =>
+        onSave({
+          displayName: resolvedDisplay,
+          name: resolvedName,
+          address: address.trim(),
+          query: resolvedQuery,
+          note: note.trim(),
+        }),
+      "숙소 정보를 저장하지 못했습니다.",
+    );
   }
 
   return (
@@ -541,12 +514,10 @@ export function TransportDialog({
   const [detailsInput, setDetailsInput] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [linkLabel, setLinkLabel] = useState("");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { error, setError, isWorking, run } = useDialogSubmit({ open, busy, onClose });
 
   useEffect(() => {
     if (!open) return;
-    setError("");
     if (mode === "edit" && transport) {
       setTitle(transport.title);
       setSubtitle(transport.subtitle ?? "");
@@ -565,8 +536,6 @@ export function TransportDialog({
     setLinkUrl("");
     setLinkLabel("");
   }, [open, mode, transport]);
-
-  const isWorking = busy || submitting;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -595,38 +564,19 @@ export function TransportDialog({
       .filter(Boolean)
       .slice(0, 12);
 
-    setError("");
-    setSubmitting(true);
-    try {
-      await onSave({
-        title: cleanTitle,
-        subtitle: subtitle.trim(),
-        badge: badge.trim(),
-        tags,
-        details,
-        linkUrl: validLinkUrl,
-        linkLabel: linkLabel.trim(),
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "교통 정보를 저장하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!onDelete) return;
-    setError("");
-    setSubmitting(true);
-    try {
-      await onDelete();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "교통 정보를 삭제하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
+    await run(
+      () =>
+        onSave({
+          title: cleanTitle,
+          subtitle: subtitle.trim(),
+          badge: badge.trim(),
+          tags,
+          details,
+          linkUrl: validLinkUrl,
+          linkLabel: linkLabel.trim(),
+        }),
+      "교통 정보를 저장하지 못했습니다.",
+    );
   }
 
   return (
@@ -640,7 +590,11 @@ export function TransportDialog({
           submitLabel={mode === "add" ? "추가" : "저장"}
           busy={isWorking}
           onClose={onClose}
-          onDelete={mode === "edit" && onDelete ? () => void handleDelete() : undefined}
+          onDelete={
+            mode === "edit" && onDelete
+              ? () => void run(onDelete, "교통 정보를 삭제하지 못했습니다.")
+              : undefined
+          }
         />
       }
     >

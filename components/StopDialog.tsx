@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { Stop } from "@/lib/types";
+import { useDialogSubmit } from "@/lib/useDialogSubmit";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 
@@ -52,12 +53,10 @@ export function StopDialog({
   const [tagsInput, setTagsInput] = useState("");
   const [booked, setBooked] = useState(false);
   const [free, setFree] = useState(false);
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { error, setError, isWorking, run } = useDialogSubmit({ open, busy, onClose });
 
   useEffect(() => {
     if (!open) return;
-    setError("");
     if (mode === "edit" && stop) {
       setTime(stop.time);
       setName(stop.name);
@@ -79,7 +78,6 @@ export function StopDialog({
     setFree(false);
   }, [open, mode, stop]);
 
-  const isWorking = busy || submitting;
   const canMoveUp =
     mode === "edit" && Boolean(onMove) && stopIndex !== undefined && stopIndex > 0;
   const canMoveDown =
@@ -103,39 +101,20 @@ export function StopDialog({
       .filter(Boolean)
       .slice(0, 10);
 
-    setError("");
-    setSubmitting(true);
-    try {
-      await onSave({
-        time: time.trim(),
-        name: cleanName,
-        category: category.trim() || "일정",
-        query: query.trim() || cleanName,
-        note: note.trim(),
-        tags,
-        booked,
-        free,
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "장소를 저장하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function runAction(action?: () => Promise<void> | void, closeAfter = false) {
-    if (!action) return;
-    setError("");
-    setSubmitting(true);
-    try {
-      await action();
-      if (closeAfter) onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "요청을 처리하지 못했습니다.");
-    } finally {
-      setSubmitting(false);
-    }
+    await run(
+      () =>
+        onSave({
+          time: time.trim(),
+          name: cleanName,
+          category: category.trim() || "일정",
+          query: query.trim() || cleanName,
+          note: note.trim(),
+          tags,
+          booked,
+          free,
+        }),
+      "장소를 저장하지 못했습니다.",
+    );
   }
 
   return (
@@ -159,7 +138,7 @@ export function StopDialog({
                     type="button"
                     className="btn"
                     disabled={isWorking || !canMoveUp}
-                    onClick={() => runAction(() => onMove("up"), true)}
+                    onClick={() => run(() => onMove("up"), "요청을 처리하지 못했습니다.", true)}
                     aria-label="위로 이동"
                   >
                     <Icon name="arrowUp" size={14} />
@@ -169,7 +148,7 @@ export function StopDialog({
                     type="button"
                     className="btn"
                     disabled={isWorking || !canMoveDown}
-                    onClick={() => runAction(() => onMove("down"), true)}
+                    onClick={() => run(() => onMove("down"), "요청을 처리하지 못했습니다.", true)}
                     aria-label="아래로 이동"
                   >
                     <Icon name="arrowDown" size={14} />
@@ -182,7 +161,7 @@ export function StopDialog({
                   type="button"
                   className="btn btn--danger"
                   disabled={isWorking}
-                  onClick={() => runAction(onDelete, true)}
+                  onClick={() => run(onDelete, "요청을 처리하지 못했습니다.", true)}
                 >
                   삭제
                 </button>
