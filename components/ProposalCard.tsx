@@ -36,6 +36,24 @@ function describeStop(trip: Trip | null | undefined, dayId: string, stopId: stri
   return stop?.name || stopId;
 }
 
+function describeFlight(trip: Trip | null | undefined, flightId: string): string {
+  const flight = trip?.flights?.find((f) => f.id === flightId);
+  if (!flight) return flightId;
+  return flight.flightNumber ? `${flight.label} (${flight.flightNumber})` : flight.label;
+}
+
+function describeTransport(trip: Trip | null | undefined, transportId: string): string {
+  return trip?.transports?.find((t) => t.id === transportId)?.title || transportId;
+}
+
+function describeTip(trip: Trip | null | undefined, tipId: string): string {
+  return trip?.tips?.find((t) => t.id === tipId)?.title || tipId;
+}
+
+function describeChecklistItem(trip: Trip | null | undefined, itemId: string): string {
+  return trip?.checklist?.find((i) => i.id === itemId)?.text || itemId;
+}
+
 function describeOp(op: Op, trip?: Trip | null): BadgeInfo {
   switch (op.op) {
     case "add_stop":
@@ -125,12 +143,99 @@ function describeOp(op: Op, trip?: Trip | null): BadgeInfo {
         ariaLabel: "수정",
         detail: `여행 정보 → ${op.patch.title || op.patch.destination || "정보 변경"}`,
       };
-    default:
+    case "add_flight": {
+      const route = op.flight.from && op.flight.to ? ` ${op.flight.from}→${op.flight.to}` : "";
+      const code = op.flight.flightNumber ? ` (${op.flight.flightNumber})` : "";
+      return {
+        className: "is-add",
+        label: "+",
+        ariaLabel: "추가",
+        detail: `항공편 · ${op.flight.label}${code}${route}`,
+      };
+    }
+    case "update_flight":
       return {
         className: "is-update",
         label: "~",
         ariaLabel: "수정",
-        detail: "여행 정보 변경",
+        detail: `항공편 · ${describeFlight(trip, op.flightId)} → ${op.patch.flightNumber || op.patch.departTime || op.patch.arriveTime || op.patch.label || op.patch.note || "정보 변경"}`,
+      };
+    case "delete_flight":
+      return {
+        className: "is-delete",
+        label: "-",
+        ariaLabel: "삭제",
+        detail: `항공편 · ${describeFlight(trip, op.flightId)}`,
+      };
+    case "add_transport":
+      return {
+        className: "is-add",
+        label: "+",
+        ariaLabel: "추가",
+        detail: `이동 정보 · ${op.transport.title}`,
+      };
+    case "update_transport":
+      return {
+        className: "is-update",
+        label: "~",
+        ariaLabel: "수정",
+        detail: `이동 정보 · ${describeTransport(trip, op.transportId)} → ${op.patch.title || op.patch.subtitle || "세부 정보"}`,
+      };
+    case "delete_transport":
+      return {
+        className: "is-delete",
+        label: "-",
+        ariaLabel: "삭제",
+        detail: `이동 정보 · ${describeTransport(trip, op.transportId)}`,
+      };
+    case "add_tip":
+      return {
+        className: "is-add",
+        label: "+",
+        ariaLabel: "추가",
+        detail: `팁 · [${op.tip.category}] ${op.tip.title}`,
+      };
+    case "update_tip":
+      return {
+        className: "is-update",
+        label: "~",
+        ariaLabel: "수정",
+        detail: `팁 · ${describeTip(trip, op.tipId)} → ${op.patch.title || op.patch.category || "세부 정보"}`,
+      };
+    case "delete_tip":
+      return {
+        className: "is-delete",
+        label: "-",
+        ariaLabel: "삭제",
+        detail: `팁 · ${describeTip(trip, op.tipId)}`,
+      };
+    case "add_checklist_item":
+      return {
+        className: "is-add",
+        label: "+",
+        ariaLabel: "추가",
+        detail: `체크리스트 · [${op.item.category}] ${op.item.text}`,
+      };
+    case "update_checklist_item": {
+      const next =
+        op.patch.text ||
+        op.patch.category ||
+        op.patch.note ||
+        (op.patch.essential !== undefined ? (op.patch.essential ? "필수" : "선택") : "") ||
+        "세부 정보";
+      return {
+        className: "is-update",
+        label: "~",
+        ariaLabel: "수정",
+        detail: `체크리스트 · ${describeChecklistItem(trip, op.itemId)} → ${next}`,
+      };
+    }
+    case "delete_checklist_item":
+      return {
+        className: "is-delete",
+        label: "-",
+        ariaLabel: "삭제",
+        detail: `체크리스트 · ${describeChecklistItem(trip, op.itemId)}`,
       };
   }
 }

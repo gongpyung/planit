@@ -204,6 +204,60 @@ const DAY_SCHEMA: Schema = {
   },
 };
 
+const FLIGHT_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    label: { type: Type.STRING, description: "구간 표시 (예: '가는 편', '오는 편')" },
+    airline: { type: Type.STRING, description: "항공사 (예: '진에어')" },
+    flightNumber: { type: Type.STRING, description: "편명 (예: 'LJ301')" },
+    date: { type: Type.STRING, description: "YYYY-MM-DD 또는 표시 날짜" },
+    from: { type: Type.STRING, description: "출발지·공항 (예: '인천(ICN)')" },
+    to: { type: Type.STRING, description: "도착지·공항 (예: '신치토세(CTS)')" },
+    departTime: { type: Type.STRING, description: "출발 시각 (예: '08:30')" },
+    arriveTime: { type: Type.STRING, description: "도착 시각 (예: '11:15')" },
+    duration: { type: Type.STRING },
+    terminal: { type: Type.STRING },
+    note: { type: Type.STRING },
+  },
+};
+
+const TRANSPORT_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING, description: "제목 (예: '공항 쾌속 열차', 'IC카드')" },
+    subtitle: { type: Type.STRING },
+    badge: { type: Type.STRING },
+    tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+    details: { type: Type.ARRAY, items: { type: Type.STRING }, description: "핵심 안내 문장 목록" },
+    linkUrl: { type: Type.STRING },
+    linkLabel: { type: Type.STRING },
+  },
+};
+
+const TIP_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    category: { type: Type.STRING, description: "분류 (예: '맛집·카페', '교통', '안전·주의', '쇼핑')" },
+    title: { type: Type.STRING, description: "팁 제목" },
+    badge: { type: Type.STRING },
+    tone: { type: Type.STRING, description: "neutral | positive | warning | accent" },
+    bullets: { type: Type.ARRAY, items: { type: Type.STRING }, description: "핵심 불릿 목록" },
+    location: { type: Type.STRING },
+    linkUrl: { type: Type.STRING },
+    linkLabel: { type: Type.STRING },
+  },
+};
+
+const CHECKLIST_ITEM_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    category: { type: Type.STRING, description: "분류 (예: '서류·금융', '의류·방한', '임산부·건강', '전자기기')" },
+    text: { type: Type.STRING, description: "준비물 항목 내용" },
+    note: { type: Type.STRING },
+    essential: { type: Type.BOOLEAN, description: "필수 준비물 여부" },
+  },
+};
+
 export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "search_naver",
@@ -267,14 +321,22 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
               op: {
                 type: Type.STRING,
                 description:
-                  "add_stop | update_stop | delete_stop | move_stop | add_day | update_day | delete_day | set_travel_mode | set_theme | set_hotel | set_trip",
+                  "add_stop | update_stop | delete_stop | move_stop | add_day | update_day | delete_day | set_travel_mode | set_theme | set_hotel | set_trip | add_flight | update_flight | delete_flight | add_transport | update_transport | delete_transport | add_tip | update_tip | delete_tip | add_checklist_item | update_checklist_item | delete_checklist_item",
               },
               dayId: { type: Type.STRING },
               stopId: { type: Type.STRING },
+              flightId: { type: Type.STRING },
+              transportId: { type: Type.STRING },
+              tipId: { type: Type.STRING },
+              itemId: { type: Type.STRING },
               index: { type: Type.NUMBER },
               toIndex: { type: Type.NUMBER },
               stop: STOP_SCHEMA,
               day: DAY_SCHEMA,
+              flight: FLIGHT_SCHEMA,
+              transport: TRANSPORT_SCHEMA,
+              tip: TIP_SCHEMA,
+              item: CHECKLIST_ITEM_SCHEMA,
               travelMode: { type: Type.STRING },
               theme: { type: Type.STRING },
               hotel: {

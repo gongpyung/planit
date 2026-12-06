@@ -188,6 +188,93 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(events.some((e) => e.event === "proposal")).toBe(true);
   });
 
+  it("normalizes add_tip and add_checklist_item ops in propose_itinerary_patch with freshly minted IDs", async () => {
+    const events: Array<{ event: string; data: any }> = [];
+    const client = {
+      models: {
+        generateContentStream: async () =>
+          fakeStream([
+            {
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      { text: "팁과 준비물을 제안 카드에 담았습니다." },
+                      {
+                        functionCall: {
+                          name: "propose_itinerary_patch",
+                          args: {
+                            summary: "겨울 삿포로 팁 및 방한 준비물 추가",
+                            ops: [
+                              {
+                                op: "add_tip",
+                                tip: {
+                                  id: "client-tip-1",
+                                  category: "안전·주의",
+                                  title: "눈길 미끄럼 주의",
+                                  tone: "warning",
+                                  bullets: ["아이젠 또는 미끄럼 방지 신발 착용"],
+                                },
+                              },
+                              {
+                                op: "add_checklist_item",
+                                item: {
+                                  id: "client-check-1",
+                                  category: "의류·방한",
+                                  text: "미끄럼 방지 방한부츠",
+                                  essential: true,
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ]),
+      },
+    };
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "눈길 주의 팁이랑 방한부츠 체크리스트 추가해줘" }],
+      emit: (event, data) => events.push({ event, data }),
+      client,
+    });
+
+    expect(result.proposal?.status).toBe("pending");
+    expect(result.proposal?.ops).toHaveLength(2);
+
+    const [tipOp, checkOp] = result.proposal!.ops;
+    expect(tipOp).toMatchObject({
+      op: "add_tip",
+      tip: {
+        category: "안전·주의",
+        title: "눈길 미끄럼 주의",
+        tone: "warning",
+        bullets: ["아이젠 또는 미끄럼 방지 신발 착용"],
+      },
+    });
+    expect(tipOp.op === "add_tip" && tipOp.tip.id).toMatch(/^tip-/);
+    expect(tipOp.op === "add_tip" && tipOp.tip.id).not.toBe("client-tip-1");
+
+    expect(checkOp).toMatchObject({
+      op: "add_checklist_item",
+      item: {
+        category: "의류·방한",
+        text: "미끄럼 방지 방한부츠",
+        essential: true,
+      },
+    });
+    expect(checkOp.op === "add_checklist_item" && checkOp.item.id).toMatch(/^check-/);
+    expect(checkOp.op === "add_checklist_item" && checkOp.item.id).not.toBe("client-check-1");
+    expect(events.some((e) => e.event === "proposal")).toBe(true);
+  });
+
   it("runs a multi-step ReAct loop passing search_naver functionResponse to the next step", async () => {
     process.env.NAVER_CLIENT_ID = "naver-id";
     process.env.NAVER_CLIENT_SECRET = "naver-secret";

@@ -109,6 +109,111 @@ describe("AI research tools", () => {
     ]);
   });
 
+  it("exposes flights, transports, tips, and checklist ops and schemas in propose_itinerary_patch", () => {
+    const tools = buildGeminiTools();
+    const decls = tools[1].functionDeclarations as Array<Record<string, any>>;
+    const patchTool = decls.find((d) => d.name === "propose_itinerary_patch");
+    expect(patchTool).toBeDefined();
+
+    const opItemProps = patchTool!.parameters.properties.ops.items.properties;
+    const opDesc: string = opItemProps.op.description;
+    for (const opName of [
+      "add_flight",
+      "update_flight",
+      "delete_flight",
+      "add_transport",
+      "update_transport",
+      "delete_transport",
+      "add_tip",
+      "update_tip",
+      "delete_tip",
+      "add_checklist_item",
+      "update_checklist_item",
+      "delete_checklist_item",
+    ]) {
+      expect(opDesc).toContain(opName);
+    }
+
+    for (const key of [
+      "flightId",
+      "transportId",
+      "tipId",
+      "itemId",
+      "flight",
+      "transport",
+      "tip",
+      "item",
+    ]) {
+      expect(opItemProps).toHaveProperty(key);
+    }
+  });
+
+  it("compacts flights, transports, tips, and checklist within bounds and mentions them in prompt", () => {
+    const sampleTrip: Trip = {
+      id: "trip-collections",
+      title: "Sapporo",
+      destination: "Sapporo",
+      eyebrow: "Winter",
+      heroImage: "/hero.jpg",
+      theme: "airbnb",
+      visited: [],
+      version: 1,
+      createdAt: "2026-11-01T00:00:00Z",
+      updatedAt: "2026-11-01T00:00:00Z",
+      hotel: { name: "Hotel", displayName: "Hotel", query: "Hotel Sapporo" },
+      days: [],
+      flights: Array.from({ length: 25 }, (_, i) => ({
+        id: `flight-${i}`,
+        label: "가는 편",
+        airline: "대한항공",
+        flightNumber: `KE${700 + i}`,
+        date: "2026-12-17",
+        from: "ICN",
+        to: "CTS",
+        departTime: "08:00",
+        arriveTime: "10:45",
+      })),
+      transports: Array.from({ length: 25 }, (_, i) => ({
+        id: `transport-${i}`,
+        title: `이동 정보 ${i}`,
+        tags: ["교통"],
+        details: [`상세 ${i}`],
+      })),
+      tips: Array.from({ length: 65 }, (_, i) => ({
+        id: `tip-${i}`,
+        category: "맛집",
+        title: `팁 ${i}`,
+        tone: "positive" as const,
+        bullets: [`내용 ${i}`],
+      })),
+      checklist: Array.from({ length: 130 }, (_, i) => ({
+        id: `check-${i}`,
+        category: "서류",
+        text: `준비물 ${i}`,
+        essential: i === 0,
+      })),
+    };
+
+    const compacted = compactTrip(sampleTrip) as Record<string, any>;
+    expect(compacted.flights).toHaveLength(20);
+    expect(compacted.transports).toHaveLength(20);
+    expect(compacted.tips).toHaveLength(60);
+    expect(compacted.checklist).toHaveLength(120);
+    expect(compacted.flights[0].id).toBe("flight-0");
+    expect(compacted.transports[0].id).toBe("transport-0");
+    expect(compacted.tips[0].id).toBe("tip-0");
+    expect(compacted.checklist[0].id).toBe("check-0");
+
+    const prompt = buildSystemPrompt(sampleTrip, { naver: true, places: true }, new Date("2026-11-29T00:00:00Z"));
+    expect(prompt).toContain("flights");
+    expect(prompt).toContain("transports");
+    expect(prompt).toContain("tips");
+    expect(prompt).toContain("checklist");
+    expect(prompt).toContain("flightId");
+    expect(prompt).toContain("tipId");
+    expect(prompt).toContain("itemId");
+  });
+
   it("compacts trip within bounds and builds capability-aware system prompt", () => {
     const sampleTrip: Trip = {
       id: "trip-1",

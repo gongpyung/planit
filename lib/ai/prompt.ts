@@ -31,6 +31,44 @@ export function compactTrip(trip: Trip) {
         booked: stop.booked ?? false,
       })),
     })),
+    flights: (trip.flights ?? []).slice(0, 20).map((f) => ({
+      id: f.id,
+      label: f.label.slice(0, 120),
+      airline: f.airline.slice(0, 120),
+      flightNumber: f.flightNumber.slice(0, 30),
+      date: f.date.slice(0, 24),
+      from: f.from.slice(0, 120),
+      to: f.to.slice(0, 120),
+      departTime: f.departTime.slice(0, 24),
+      arriveTime: f.arriveTime.slice(0, 24),
+      ...(f.duration ? { duration: f.duration.slice(0, 24) } : {}),
+      ...(f.terminal ? { terminal: f.terminal.slice(0, 120) } : {}),
+      ...(f.note ? { note: f.note.slice(0, 200) } : {}),
+    })),
+    transports: (trip.transports ?? []).slice(0, 20).map((t) => ({
+      id: t.id,
+      title: t.title.slice(0, 120),
+      ...(t.subtitle ? { subtitle: t.subtitle.slice(0, 120) } : {}),
+      ...(t.badge ? { badge: t.badge.slice(0, 30) } : {}),
+      tags: t.tags.slice(0, 10),
+      details: t.details.slice(0, 12).map((d) => d.slice(0, 200)),
+    })),
+    tips: (trip.tips ?? []).slice(0, 60).map((tip) => ({
+      id: tip.id,
+      category: tip.category.slice(0, 30),
+      title: tip.title.slice(0, 120),
+      ...(tip.badge ? { badge: tip.badge.slice(0, 30) } : {}),
+      ...(tip.tone ? { tone: tip.tone } : {}),
+      bullets: tip.bullets.slice(0, 12).map((b) => b.slice(0, 200)),
+      ...(tip.location ? { location: tip.location.slice(0, 120) } : {}),
+    })),
+    checklist: (trip.checklist ?? []).slice(0, 120).map((item) => ({
+      id: item.id,
+      category: item.category.slice(0, 30),
+      text: item.text.slice(0, 240),
+      ...(item.note ? { note: item.note.slice(0, 200) } : {}),
+      essential: item.essential ?? false,
+    })),
   };
 }
 
@@ -54,8 +92,8 @@ export function buildSystemPrompt(
     "2. 날짜, 음식 종류, 선호 분위기, 바꿀 기존 일정 등 핵심 조건이 모호하면 절대 임의로 추측하지 말고 `ask_user_clarification`을 호출해 먼저 물어본다.",
     readOnly
       ? "3. 이 여행은 이미 종료된 지난 여행(읽기 전용)이므로 일정을 수정하거나 변경 제안을 만들 수 없다. 사용자가 일정 변경·추가·삭제를 요청하면 지난 여행은 편집할 수 없음을 짧게 안내하고, 필요하면 상단의 '복제' 버튼으로 새 여행을 만들어 편집하도록 안내한다."
-      : "3. 일정을 변경할 때는 `propose_itinerary_patch`만 호출한다. 호출 시 추천 이유와 핵심 정보를 한국어 마크다운으로 함께 정리하고, 사용자가 승인 버튼을 눌러야 적용되므로 '이미 반영 완료했다'고 말하지 말고 '변경안을 준비했다'고 안내한다.",
-    "4. 기존 dayId·stopId는 아래 여행 데이터에 있는 값만 사용한다. 새 id를 직접 만들지 않는다.",
+      : "3. 일정표뿐 아니라 항공편(flights), 이동·핵심정보(transports), 여행 팁(tips), 체크리스트(checklist)를 변경할 때도 `propose_itinerary_patch`만 호출한다. 호출 시 추천 이유와 핵심 정보를 한국어 마크다운으로 함께 정리하고, 사용자가 승인 버튼을 눌러야 적용되므로 '이미 반영 완료했다'고 말하지 말고 '변경안을 준비했다'고 안내한다.",
+    "4. 기존 dayId·stopId·flightId·transportId·tipId·itemId는 아래 여행 데이터에 있는 값만 사용한다. 새 id를 직접 만들지 않는다.",
     "5. 항공·숙소 등 확정 예약(booked=true)은 사용자가 명시적으로 지시하지 않으면 바꾸지 않는다. 미확정 후보는 tags에 '제안'을 붙인다.",
     "6. 동행자(아내)가 임산부이므로 모든 추천·일정 제안 시 임산부 안전 기준을 기본 적용한다.",
     "   - 음식: 날음식(회·초밥·카이센동·생굴·생달걀·육회 등), 덜 익힌 고기, 술·바·이자카야 위주 일정, 비살균 치즈, 고카페인 음료 위주 추천은 제외하고 충분히 익힌 음식·디카페인/논알코올 옵션을 우선한다.",
