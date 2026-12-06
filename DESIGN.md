@@ -164,3 +164,40 @@ Color mode is independent of the trip theme preset. `data-theme` picks the accen
 | `--shadow-subtle` | `0 1px 2px rgba(34, 34, 34, 0.08)` | `0 1px 2px rgba(0, 0, 0, 0.4)` | Repeated cards, small circles |
 | `--shadow-toast` | 3-layer Ink stack (`.06/.1/.08`) | 3-layer black stack (`.4/.5/.4`) | Toast |
 | `--shadow-whisper` | `0 2px 10px rgba(34, 34, 34, 0.03)` | `0 2px 10px rgba(0, 0, 0, 0.3)` | HITL cards |
+
+## 10. Trip Tabs, D-Day Badge & Companion Views (v3)
+
+All v3 companion stylesheets (`app/styles/tabs.css` and extensions in `responsive.css` / `print.css`) use existing semantic CSS tokens (`var(--...)`) and `color-mix()` only — zero raw hex or `rgb()`/`rgba()` literals. All interactive controls maintain a minimum `44px` touch target, `letter-spacing: 0`, visible focus outlines, and automatic transition disabling under `prefers-reduced-motion: reduce`.
+
+- **Header D-Day Badge (`.trip-title-row`, `.dday-badge`):**
+  - Rendered inline beside `<h1>` inside `.trip-title-row` (`display: flex`, `flex-wrap: wrap`, `align-items: center`, `gap: 12px`, `margin-bottom: 12px` desktop / `8px` mobile; `.trip-title-row h1 { margin-bottom: 0; }`).
+  - Pill geometry: `min-height: 30px`, `padding: 0 12px`, `border-radius: 999px` (`--radius-control`), `font-size: 0.84rem`, `font-weight: 800`, `white-space: nowrap`.
+  - Semantic tones computed in KST (`Asia/Seoul`):
+    - Upcoming (`.is-upcoming`, `D-N`): `--accent-soft` fill, `--accent-ink` text, subtle `--accent` mix border.
+    - Departure day (`.is-today`, `D-Day`): `--accent` fill, `--on-accent` text.
+    - Ongoing (`.is-ongoing`, `여행 N일차`): `--success-soft` fill, `--success` text, subtle `--success` mix border.
+  - Omitted on past or undated trips (`null`) and hidden in `@media print`.
+- **Trip Tabs Bar (`.trip-tabs`, `.trip-tabs__inner`, `.trip-tab`, `.trip-tab__meta`):**
+  - Full-width `--surface` bar directly beneath `.trip-header` with a `1px solid var(--line)` bottom divider and `min-height: 48px`.
+  - `.trip-tabs__inner` aligns to `min(1440px, 100%)` with `24px` horizontal padding (`16px` and horizontal scrolling on `≤720px`).
+  - 4 tabs (`role="tablist"`, `role="tab"`, `aria-selected`, roving `tabIndex`, Left/Right/Home/End keyboard navigation): `요약` (`summary`), `일정` (`itinerary`), `팁` (`tips`), `체크리스트` (`checklist`).
+  - Each `.trip-tab` (`min-height: 48px`, `16px` inline SVG icon, `0.94rem` `font-weight: 800`, inset focus ring so horizontal overflow never clips focus) highlights `.is-active` with a `2px` bottom `--accent` border and `--accent-ink` text.
+  - `체크리스트` displays a compact `.trip-tab__meta` (`done/total`) pill when `total > 0` (`--surface-muted` / `--muted` inactive; `--accent-soft` / `--accent-ink` active).
+  - Hidden in `@media print`. `PageSkeleton` includes a matching `.trip-tabs` skeleton strip (`.trip-tabs__skeleton` + `.skeleton--tab` pills) between `.trip-header` and `.planner`.
+- **Companion Tab Stage (`.tab-stage`):**
+  - Centered single-column workspace (`width: min(1120px, 100%)`, `margin: 0 auto`, `padding: 32px 24px 48px` desktop; `16px 16px calc(88px + env(safe-area-inset-bottom))` at `≤720px`) used by `요약`, `팁`, and `체크리스트` without the desktop map panel. `일정` keeps the existing 3-column `.planner` layout.
+  - Shared helpers: `.tab-section` (`gap: 16px`), `.tab-empty` (dashed `--line` border on `--surface-soft`), and `.card-edit-btn` (`min-width: 44px`, `min-height: 44px` circular/pill ghost edit trigger, hidden in `@media print`).
+- **Summary View Cards (`.flight-grid`, `.flight-card`, `.flight-route`, `.hotel-summary-card`, `.transport-list`, `.transport-card`, `.tab-quick-links`):**
+  - **Flights:** 2-column `.flight-grid` on desktop (single column at `≤720px`). Each flat `--surface` `.flight-card` (`1px solid var(--line)`, `8px` radius) holds a header (accent label pill, airline/flight number, date, edit trigger), a `.flight-route` strip (`--surface-soft` background with departure/arrival times in `tabular-nums`, airport names, and centered duration/plane arrow), terminal pill, and note.
+  - **Stay:** `.hotel-summary-card` reads directly from `trip.hotel` (`displayName`/`name`, `address`, `note`) with a Google Maps external link and editor `수정` trigger; stacks vertically at `≤720px`.
+  - **Transport & Key Info:** `.transport-card` items display title, subtitle, `--accent-soft` / `--accent-ink` badge pill, `--surface-soft` tags, bullet list, safe external link, and edit trigger.
+  - **Quick Links:** 2-column `.tab-quick-links` strip (single column at `≤720px`) with `44px+` tactile `.tab-quick-link` jump buttons to `일정표 보기` and `출발 전 체크리스트`; hidden in `@media print`.
+- **Tips View Cards (`.tips-filter`, `.tips-grid`, `.tip-card`, `.tip-badge`):**
+  - **Filter Bar:** Uses dedicated `.tips-filter` and `44px` `.tips-filter__chip` controls (never `.category-filter`, which `responsive.css` hides on mobile). Wraps on desktop and scrolls horizontally on `≤720px`; hidden in `@media print`.
+  - **Tip Cards:** 2-column `.tips-grid` on desktop (single column at `≤720px`). `.tip-card` surfaces a category micro-pill, semantic `.tip-badge` (`.is-positive` with `--success-soft`/`--success`, `.is-warning` with `--warning-soft`/`--warning`, `.is-accent` with `--accent-soft`/`--accent-ink`, `.is-neutral` with `--surface-muted`/`--ink`), optional `.tip-card__location` pill with `mapPin` icon, bullet list, optional safe external link, and `.card-edit-btn`.
+- **Checklist View (`.checklist-progress`, `.checklist-groups`, `.checklist-group`, `.checklist-row`, `.checklist-add`):**
+  - **Progress Header:** `.checklist-progress` card with completion summary, sync status hint, `role="progressbar"` bar (`.checklist-progress__bar` on `--surface-muted` with `--accent` fill, shifting to `--success` at 100%), and `44px` `.checklist-filter-btn` (`미완료만 보기`).
+  - **Grouped Category Cards:** Each `.checklist-group` renders a category header + `done/count` pill and `.checklist-row` items featuring a `44×44px` circular `.checklist-check` toggle (`aria-pressed`, `--accent` / `--on-accent` when checked, muted strikethrough text via `.is-checked`), optional `필수` pill (`.checklist-essential`), optional note, and `.checklist-row__actions` (`44×44px` edit/delete buttons, wrapping cleanly on `≤720px`).
+  - **Inline Edit & Quick Add:** `.checklist-inline-edit` expands in-row for editing `text`, `note`, `category`, and `essential`. `.checklist-add` (group footer) and `.checklist-add--standalone` (new category card) use `44px` inputs (`1rem` font-size on `≤720px` to prevent iOS focus zoom) and Ink-filled `.checklist-add__submit` buttons; hidden in `@media print`.
+- **Print Overrides (`@media print`):**
+  - `.trip-tabs`, `.dday-badge`, `.tab-quick-links`, `.tips-filter`, `.checklist-add`, `.card-edit-btn`, `.checklist-row__actions`, and `.checklist-filter-btn` are hidden (`display: none !important`), while `.tab-stage` cards switch to compact light borders (`1pt solid var(--line)`).

@@ -42,6 +42,15 @@ export function PageSkeleton({ label, showUtilityBar = true }: PageSkeletonProps
         </div>
       </header>
 
+      <div className="trip-tabs" aria-hidden="true">
+        <div className="trip-tabs__inner trip-tabs__skeleton">
+          <span className="skeleton skeleton--tab" style={{ width: 64 }} />
+          <span className="skeleton skeleton--tab" style={{ width: 64 }} />
+          <span className="skeleton skeleton--tab" style={{ width: 56 }} />
+          <span className="skeleton skeleton--tab" style={{ width: 96 }} />
+        </div>
+      </div>
+
       <div className="planner" aria-hidden="true">
         <div className="day-nav">
           {[0, 1, 2, 3, 4].map((index) => (

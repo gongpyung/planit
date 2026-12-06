@@ -22,7 +22,15 @@
   .shared-toolbar,
   .page-skeleton,
   .chat-skeleton,
-  .share-skeleton {
+  .share-skeleton,
+  .trip-tabs,
+  .dday-badge,
+  .tab-quick-links,
+  .tips-filter,
+  .checklist-add,
+  .card-edit-btn,
+  .checklist-row__actions,
+  .checklist-filter-btn {
     display: none !important;
   }
 
@@ -167,5 +175,32 @@
     margin-top: 2pt;
     color: var(--muted);
     font-size: 8pt;
+  }
+
+  .tab-stage {
+    display: block;
+    width: auto;
+    margin: 0;
+    padding: 8pt 0 0;
+  }
+
+  .tab-section {
+    margin-bottom: 12pt;
+  }
+
+  .flight-grid,
+  .tips-grid {
+    gap: 8pt;
+  }
+
+  .flight-card,
+  .hotel-summary-card,
+  .transport-card,
+  .tip-card,
+  .checklist-group {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1pt solid var(--line);
+    border-radius: 0;
   }
 }

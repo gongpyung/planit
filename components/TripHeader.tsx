@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, type CSSProperties } from "react";
-import { isPastTrip, safeHeroUrl, tripDisplayTitle, tripEyebrowDates } from "@/lib/format";
+import {
+  isPastTrip,
+  safeHeroUrl,
+  tripCountdownBadge,
+  tripDisplayTitle,
+  tripEyebrowDates,
+} from "@/lib/format";
 import { LABELS } from "@/lib/labels";
 import type { Trip } from "@/lib/types";
 
@@ -29,6 +35,7 @@ export function TripHeader({ trip }: TripHeaderProps) {
       ? `${trip.days.length - 1}박 ${trip.days.length}일`
       : `${trip.days.length}일`;
   const isPast = isPastTrip(trip);
+  const countdown = tripCountdownBadge(trip);
   const summaryChips = isPast
     ? [durationLabel, `${totalStops}장소`, "지난 여행"]
     : [durationLabel, `${totalStops}장소`];
@@ -38,7 +45,17 @@ export function TripHeader({ trip }: TripHeaderProps) {
       <div className="trip-header__content">
         <div className="trip-overview">
           {eyebrowText ? <p className="eyebrow">{eyebrowText}</p> : null}
-          <h1>{heroTitle}</h1>
+          <div className="trip-title-row">
+            <h1>{heroTitle}</h1>
+            {countdown ? (
+              <span
+                className={`dday-badge is-${countdown.tone}`}
+                aria-label={`출발 카운트다운 ${countdown.label}`}
+              >
+                {countdown.label}
+              </span>
+            ) : null}
+          </div>
           {hotelLabel ? (
             <p className="hotel">{`${LABELS.hotelPrefix}: ${hotelLabel}`}</p>
           ) : null}

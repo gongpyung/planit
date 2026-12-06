@@ -4,9 +4,12 @@ export type IconName =
   | "arrowDown"
   | "arrowUp"
   | "arrowUpRight"
+  | "bed"
+  | "calendar"
   | "check"
   | "chevronDown"
   | "chevronUp"
+  | "clipboardCheck"
   | "clock"
   | "close"
   | "cloudRain"
@@ -14,12 +17,15 @@ export type IconName =
   | "download"
   | "edit"
   | "externalLink"
+  | "layoutGrid"
+  | "lightbulb"
   | "lock"
   | "mapPin"
   | "monitor"
   | "moon"
   | "moreHorizontal"
   | "panelRightClose"
+  | "plane"
   | "plus"
   | "route"
   | "search"
@@ -28,6 +34,7 @@ export type IconName =
   | "sparkles"
   | "stop"
   | "sun"
+  | "train"
   | "trash"
   | "undo"
   | "unlock"
@@ -38,9 +45,30 @@ const PATHS: Record<IconName, ReactNode> = {
   arrowDown: <path d="M12 5v14M6 13l6 6 6-6" />,
   arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
   arrowUpRight: <path d="M7 17L17 7M7 7h10v10" />,
+  bed: (
+    <>
+      <path d="M2 4v16" />
+      <path d="M2 8h18a2 2 0 0 1 2 2v10" />
+      <path d="M2 17h20" />
+      <path d="M6 8v9" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </>
+  ),
   check: <path d="M20 6L9 17l-5-5" />,
   chevronDown: <path d="M6 9l6 6 6-6" />,
   chevronUp: <path d="M18 15l-6-6-6 6" />,
+  clipboardCheck: (
+    <>
+      <rect x="8" y="2" width="8" height="4" rx="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+      <path d="m9 14 2 2 4-4" />
+    </>
+  ),
   clock: (
     <>
       <circle cx="12" cy="12" r="10" />
@@ -75,6 +103,21 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
     </>
   ),
+  layoutGrid: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+    </>
+  ),
+  lightbulb: (
+    <>
+      <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+      <path d="M9 18h6" />
+      <path d="M10 22h4" />
+    </>
+  ),
   lock: (
     <>
       <rect x="3" y="11" width="18" height="11" rx="2" />
@@ -107,6 +150,9 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M15 3v18M8 9l3 3-3 3" />
     </>
   ),
+  plane: (
+    <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   route: (
     <>
@@ -138,6 +184,14 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="4" />
       <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </>
+  ),
+  train: (
+    <>
+      <rect x="4" y="3" width="16" height="16" rx="2" />
+      <path d="M4 11h16M12 3v8M8 19l-2 3M18 22l-2-3" />
+      <circle cx="8.5" cy="15.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="15.5" r="1" fill="currentColor" stroke="none" />
     </>
   ),
   trash: (
