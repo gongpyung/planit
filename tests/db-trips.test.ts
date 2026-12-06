@@ -583,6 +583,12 @@ describe("trips repository", () => {
     expect(hydrated.transports?.length).toBe(sapporoTrip.transports?.length);
     expect(hydrated.tips?.length).toBe(sapporoTrip.tips?.length);
     expect(hydrated.checklist?.length).toBe(sapporoTrip.checklist?.length);
+    expect(hydrated.aiConstraints?.length).toBeGreaterThan(0);
+    expect(hydrated.aiConstraints).toEqual(sapporoTrip.aiConstraints);
+
+    // Explicit empty aiConstraints is preserved instead of re-hydrating from seed
+    const explicitEmpty = hydrateSeedDefaults({ ...customSapporo, aiConstraints: [] });
+    expect(explicitEmpty.aiConstraints).toEqual([]);
 
     // Calling again returns same object reference (no-op)
     expect(hydrateSeedDefaults(hydrated)).toBe(hydrated);

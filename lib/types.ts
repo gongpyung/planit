@@ -110,6 +110,7 @@ export type TripData = {
   transports?: TransportInfo[];
   tips?: TripTip[];
   checklist?: ChecklistItem[];
+  aiConstraints?: string[];
 };
 
 export type Trip = TripData & {
@@ -178,13 +179,7 @@ export type OpInput =
 
 export type AgentStep = {
   id: string;
-  tool:
-    | "analyze"
-    | "google_search"
-    | "search_naver"
-    | "lookup_place"
-    | "ask_user_clarification"
-    | "propose_itinerary_patch";
+  tool: "analyze" | "google_search" | "search_naver" | "lookup_place";
   label: string;
   queries?: string[];
   detail?: string;

@@ -1,21 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { safeHttpUrl } from "@/lib/format";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-
-function safeMarkdownHref(raw?: string): string {
-  if (!raw) return "";
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.toString();
-    }
-    return "";
-  } catch {
-    return "";
-  }
-}
 
 export function MarkdownContent({
   content,
@@ -30,7 +18,7 @@ export function MarkdownContent({
         remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
         components={{
           a({ href, children }) {
-            const safe = safeMarkdownHref(href);
+            const safe = safeHttpUrl(href);
             if (!safe) return <span>{children}</span>;
             return (
               <a href={safe} target="_blank" rel="noreferrer">

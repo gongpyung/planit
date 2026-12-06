@@ -8,6 +8,7 @@ import {
   isPastTrip,
   parseLocationHash,
   safeHeroUrl,
+  safeHttpUrl,
   todayKstIso,
   tripCountdownBadge,
   tripDisplayTitle,
@@ -18,6 +19,18 @@ import {
 import { googleRouteUrl, googleSearchUrl } from "@/lib/maps";
 
 describe("format utilities", () => {
+  it("validates HTTP links and applies stricter options for CSS URLs", () => {
+    expect(safeHttpUrl(" https://example.com/place?a=1 ")).toBe("https://example.com/place?a=1");
+    expect(safeHttpUrl("http://example.com")).toBe("http://example.com/");
+    expect(safeHttpUrl("javascript:alert(1)")).toBe("");
+    expect(safeHttpUrl("ftp://example.com/file")).toBe("");
+    expect(safeHttpUrl(null)).toBe("");
+    expect(safeHttpUrl("")).toBe("");
+    expect(safeHttpUrl("   ")).toBe("");
+    expect(safeHttpUrl('https://example.com/a")', { rejectCssChars: true })).toBe("");
+    expect(safeHttpUrl("https://example.com/abcd", { maxLength: 22 })).toBe("https://example.com/ab");
+  });
+
   it("rejects impossible calendar dates that JS Date rolls over", () => {
     expect(isIsoDate("2026-02-28")).toBe(true);
     expect(isIsoDate("2026-02-31")).toBe(false);

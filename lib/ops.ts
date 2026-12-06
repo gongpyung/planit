@@ -32,7 +32,7 @@ export type ApplyResult = {
   touchedStopIds: string[];
 };
 
-const LIMITS = {
+export const OP_LIMITS = {
   ops: 40,
   name: 120,
   category: 30,
@@ -49,7 +49,11 @@ const LIMITS = {
   checklist: 120,
   bullets: 12,
   bullet: 240,
-};
+  aiConstraints: 10,
+  aiConstraintChars: 600,
+} as const;
+
+const LIMITS = OP_LIMITS;
 
 function requiredText(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -62,7 +66,11 @@ function clearableText(value: unknown, max: number): string | undefined {
   return value.trim().slice(0, max);
 }
 
-function stringList(value: unknown, maxItems = LIMITS.tags, maxChars = LIMITS.tag): string[] | undefined {
+function stringList(
+  value: unknown,
+  maxItems: number = LIMITS.tags,
+  maxChars: number = LIMITS.tag,
+): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value
     .map((item) => requiredText(item, maxChars))
@@ -467,7 +475,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
           dropped.push("없는 장소를 수정하려 해 건너뛰었습니다.");
           break;
         }
-        const patch = stopPatchFrom(source.stop ?? source.patch);
+        const patch = stopPatchFrom(source.patch ?? source.stop);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 장소 수정을 건너뛰었습니다.");
           break;
@@ -529,7 +537,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
           dropped.push("없는 날짜를 수정하려 해 건너뛰었습니다.");
           break;
         }
-        const patch = dayPatchFrom(source.day ?? source.patch);
+        const patch = dayPatchFrom(source.patch ?? source.day);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 날짜 수정을 건너뛰었습니다.");
           break;
@@ -571,7 +579,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
         break;
       }
       case "set_hotel": {
-        const patch = hotelPatchFrom(source.hotel ?? source.patch);
+        const patch = hotelPatchFrom(source.patch ?? source.hotel);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 숙소 수정을 건너뛰었습니다.");
           break;
@@ -580,7 +588,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
         break;
       }
       case "set_trip": {
-        const patch = normalizeTripMetaPatch(source.trip ?? source.patch);
+        const patch = normalizeTripMetaPatch(source.patch ?? source.trip);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 여행 정보 수정을 건너뛰었습니다.");
           break;
@@ -1059,6 +1067,11 @@ export function coerceTrip(raw: unknown): Trip | null {
   const transports = coerceCollection(s.transports, LIMITS.transports, transportFrom);
   const tips = coerceCollection(s.tips, LIMITS.tips, tipFrom);
   const checklist = coerceCollection(s.checklist, LIMITS.checklist, checklistItemFrom);
+  const aiConstraints = stringList(
+    s.aiConstraints,
+    OP_LIMITS.aiConstraints,
+    OP_LIMITS.aiConstraintChars,
+  );
 
   return {
     id: requiredText(s.id, 80) ?? newId("trip"),
@@ -1083,6 +1096,7 @@ export function coerceTrip(raw: unknown): Trip | null {
     ...(transports !== undefined ? { transports } : {}),
     ...(tips !== undefined ? { tips } : {}),
     ...(checklist !== undefined ? { checklist } : {}),
+    ...(aiConstraints !== undefined ? { aiConstraints } : {}),
     visited: Array.isArray(s.visited) ? s.visited.filter((v): v is string => typeof v === "string") : [],
     version: typeof s.version === "number" && Number.isInteger(s.version) && s.version > 0 ? s.version : 1,
     createdAt: requiredText(s.createdAt, 40) ?? now,

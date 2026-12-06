@@ -109,10 +109,12 @@ describe("ops engine", () => {
       title: "테스트",
       theme: "unknown",
       heroImage: "javascript:x",
+      aiConstraints: ["  Nut allergy: avoid peanuts  ", "", "   ", "x".repeat(700)],
       days: [{ date: "2026-12-17", stops: [{ name: "스팟" }] }],
     });
     expect(valid?.theme).toBe("airbnb");
     expect(valid?.heroImage).toBe("");
+    expect(valid?.aiConstraints).toEqual(["Nut allergy: avoid peanuts", "x".repeat(600)]);
   });
 
   it("normalizes and applies flight, transport, tip, and checklist ops and preserves empty arrays after delete", () => {

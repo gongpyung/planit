@@ -8,12 +8,51 @@ export async function requireEditor(): Promise<NextResponse | null> {
   return NextResponse.json({ error: "편집 모드를 먼저 잠금 해제해 주세요." }, { status: 401 });
 }
 
+export class PayloadTooLargeError extends Error {
+  constructor(message = "요청 크기가 제한을 초과했습니다.") {
+    super(message);
+  }
+}
+
+async function readBodyWithLimit(request: Request, maxBytes: number): Promise<string> {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        void reader.cancel().catch(() => {});
+        throw new PayloadTooLargeError(
+          `요청 크기가 ${Math.round(maxBytes / 1024)}KB 제한을 초과했습니다.`,
+        );
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /** Parses a JSON request body and guarantees a plain non-array object, or returns null. */
-export async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+export async function readJsonObject(
+  request: Request,
+  options?: { maxBytes?: number },
+): Promise<Record<string, unknown> | null> {
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
+    const maxBytes = options?.maxBytes;
+    body =
+      maxBytes === undefined
+        ? await request.json()
+        : JSON.parse(await readBodyWithLimit(request, maxBytes));
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) throw error;
     return null;
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -43,6 +82,9 @@ export function repoErrorResponse(error: unknown, fallbackMessage: string): Next
   }
   if (error instanceof NotFoundError) {
     return NextResponse.json({ error: error.message }, { status: 404 });
+  }
+  if (error instanceof PayloadTooLargeError) {
+    return NextResponse.json({ error: error.message }, { status: 413 });
   }
   return NextResponse.json({ error: fallbackMessage }, { status: 500 });
 }

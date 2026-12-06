@@ -24,6 +24,13 @@ export const sapporoTrip: Trip = {
   version: 1,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-11-20T00:00:00.000Z",
+  aiConstraints: [
+    [
+      "Pregnancy safety (companion/wife is pregnant): apply by default to all food and activity suggestions.",
+      "  - Food: exclude raw food (sashimi, sushi, kaisendon, raw oysters, raw egg, yukhoe, etc.), undercooked meat, alcohol/bar/izakaya-centric picks, unpasteurized cheese, and high-caffeine focus; prefer fully cooked dishes and decaf/non-alcoholic options.",
+      "  - Activities/pacing: avoid onsen/public baths/saunas, strenuous activities, long walks, excessive stairs, and snowy/icy treks; prefer indoor rest spaces and relaxed pacing.",
+    ].join("\n"),
+  ],
   hotel: {
     name: "SAPPORO HOTEL by GRANBELL",
     displayName: "삿포로 호텔 바이 그랑벨",

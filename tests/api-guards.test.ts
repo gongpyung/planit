@@ -265,6 +265,20 @@ describe("Mode 1 API auth guards and validation", () => {
     expect((await clearChat(makeJsonReq("DELETE"), ctx)).status).toBe(200);
   });
 
+  it("returns 404 when the chat message has no stored proposal", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    mockChatRepo.updateProposalStatus.mockRejectedValueOnce(
+      new NotFoundError("제안 메시지를 찾을 수 없습니다."),
+    );
+
+    const res = await patchChat(
+      makeJsonReq("PATCH", JSON.stringify({ messageId: "missing", status: "dismissed" })),
+      ctx,
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "제안 메시지를 찾을 수 없습니다." });
+  });
+
   it("returns generic 500 error on GET /api/trips failure and keeps apply 200 with warning if proposal status update fails", async () => {
     mockTripsRepo.listTrips.mockRejectedValueOnce(new Error("postgres://secret:leak@db.internal"));
     const listErrRes = await getTrips();

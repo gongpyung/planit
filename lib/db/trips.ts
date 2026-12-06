@@ -60,15 +60,17 @@ export function hydrateSeedDefaults(trip: Trip): Trip {
   const transports = trip.transports === undefined ? seed.transports : trip.transports;
   const tips = trip.tips === undefined ? seed.tips : trip.tips;
   const checklist = trip.checklist === undefined ? seed.checklist : trip.checklist;
+  const aiConstraints = trip.aiConstraints === undefined ? seed.aiConstraints : trip.aiConstraints;
   if (
     flights === trip.flights &&
     transports === trip.transports &&
     tips === trip.tips &&
-    checklist === trip.checklist
+    checklist === trip.checklist &&
+    aiConstraints === trip.aiConstraints
   ) {
     return trip;
   }
-  return { ...trip, flights, transports, tips, checklist };
+  return { ...trip, flights, transports, tips, checklist, aiConstraints };
 }
 
 function rowToTrip(row: TripRow): Trip {
@@ -87,6 +89,7 @@ function rowToTrip(row: TripRow): Trip {
     transports: row.data.transports,
     tips: row.data.tips,
     checklist: row.data.checklist,
+    aiConstraints: row.data.aiConstraints,
     visited: Array.isArray(row.visited) ? row.visited : [],
     version: row.version,
     createdAt: row.created_at,
@@ -106,6 +109,7 @@ function tripToData(trip: Trip): TripData {
     ...(trip.transports !== undefined ? { transports: trip.transports } : {}),
     ...(trip.tips !== undefined ? { tips: trip.tips } : {}),
     ...(trip.checklist !== undefined ? { checklist: trip.checklist } : {}),
+    ...(trip.aiConstraints !== undefined ? { aiConstraints: trip.aiConstraints } : {}),
   };
 }
 
