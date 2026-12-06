@@ -341,24 +341,37 @@ describe("client helpers", () => {
     };
     const confirmed = { ...sampleTrip, visited: ["d1:s2"] };
 
-    expect(reconcileServerSnapshot(moveResponse, confirmed, 0, 1))
+    expect(reconcileServerSnapshot(moveResponse, confirmed, sampleTrip.visited, 0, 1))
       .toEqual({ ...moveResponse, visited: ["d1:s2"] });
-    expect(reconcileServerSnapshot(moveResponse, sampleTrip, 0, 0)).toBe(moveResponse);
+    expect(reconcileServerSnapshot(moveResponse, sampleTrip, sampleTrip.visited, 0, 0)).toBe(moveResponse);
     // A stale list request can resolve after the drag has already been acknowledged.
-    expect(reconcileServerSnapshot(sampleTrip, moveResponse, 0, 0)).toBe(moveResponse);
+    expect(reconcileServerSnapshot(sampleTrip, moveResponse, sampleTrip.visited, 0, 0)).toBe(moveResponse);
   });
 
   it("keeps a confirmed uncheck when a delayed response contains the intermediate check", () => {
     const delayed = { ...sampleTrip, version: 2, visited: ["d1:s1"] };
     const afterUncheck = { ...sampleTrip, visited: [] };
-    expect(reconcileServerSnapshot(delayed, afterUncheck, 0, 2))
+    expect(reconcileServerSnapshot(delayed, afterUncheck, sampleTrip.visited, 0, 2))
       .toEqual({ ...delayed, visited: [] });
+  });
+
+  it("keeps another editor's visited change seen by a refresh before a delayed drag response", () => {
+    const delayedDrag = {
+      ...sampleTrip,
+      version: 2,
+      days: [{ ...sampleTrip.days[0], stops: [...sampleTrip.days[0].stops].reverse() }],
+    };
+    const refreshed = { ...delayedDrag, visited: ["d1:s1"] };
+    const confirmed = reconcileServerSnapshot(refreshed, sampleTrip, sampleTrip.visited, 1, 1);
+    expect(confirmed.visited).toEqual(["d1:s1"]);
+    expect(reconcileServerSnapshot(delayedDrag, confirmed, sampleTrip.visited, 1, 1))
+      .toEqual({ ...delayedDrag, visited: ["d1:s1"] });
   });
 
   it("accepts server visited changes after a refresh with the original visited entries", () => {
     const refreshed = { ...sampleTrip, visited: [...sampleTrip.visited] };
     const moveResponse = { ...sampleTrip, version: 2, visited: ["d1:s1"] };
-    expect(reconcileServerSnapshot(moveResponse, refreshed, 1, 1)).toBe(moveResponse);
+    expect(reconcileServerSnapshot(moveResponse, refreshed, sampleTrip.visited, 1, 1)).toBe(moveResponse);
   });
 
   it("decides optimistic travelMode rollback across 409 refresh, non-409 failure, and newer pending taps", () => {

@@ -144,11 +144,16 @@ export function applyPendingClientState(
 export function reconcileServerSnapshot(
   response: Trip,
   confirmed: Trip,
+  visitedAtStart: string[],
   visitedAckAtStart: number | undefined,
   latestVisitedAck: number | undefined,
 ): Trip {
   if (confirmed.version > response.version) return confirmed;
-  if (visitedAckAtStart !== latestVisitedAck) return { ...response, visited: confirmed.visited };
+  const visited = confirmed.visited;
+  const visitedChanged = visitedAtStart !== visited && (
+    visitedAtStart.length !== visited.length || visitedAtStart.some((entry, i) => entry !== visited[i])
+  );
+  if (visitedAckAtStart !== latestVisitedAck || visitedChanged) return { ...response, visited };
   return response;
 }
 
@@ -228,12 +233,17 @@ export function useTrips(initial?: InitialTripsState) {
     [getCoordinator],
   );
 
-  const reconcileResponse = useCallback((trip: Trip, visitedAckAtStart: number | undefined) => {
+  const reconcileResponse = useCallback((
+    trip: Trip,
+    previous: Trip | undefined,
+    visitedAckAtStart: number | undefined,
+  ) => {
     if (!pendingStopMovesRef.current.has(trip.id)) return trip;
     const confirmed = serverTripsRef.current.find((t) => t.id === trip.id);
-    return confirmed
-      ? reconcileServerSnapshot(trip, confirmed, visitedAckAtStart, visitedAcksRef.current.get(trip.id))
-      : trip;
+    if (!confirmed) return trip;
+    const visitedAtStart = previous?.visited ?? confirmed.visited;
+    const latestAck = visitedAcksRef.current.get(trip.id);
+    return reconcileServerSnapshot(trip, confirmed, visitedAtStart, visitedAckAtStart, latestAck);
   }, []);
 
   const commitServerList = useCallback((
@@ -241,13 +251,16 @@ export function useTrips(initial?: InitialTripsState) {
     atRequestStart: Trip[],
     visitedAcksAtStart: Map<string, number>,
   ) => {
-    const previousIds = new Set(atRequestStart.map((t) => t.id));
+    const previousById = new Map(atRequestStart.map((t) => [t.id, t]));
     const confirmedById = new Map(serverTripsRef.current.map((t) => [t.id, t]));
     const nextTrips = received.flatMap((trip) => {
       const confirmed = confirmedById.get(trip.id);
-      if (!confirmed) return previousIds.has(trip.id) ? [] : [trip];
+      const previous = previousById.get(trip.id);
+      if (!confirmed) return previous ? [] : [trip];
+      const visitedAtStart = previous?.visited ?? confirmed.visited;
       const visitedAck = visitedAcksAtStart.get(trip.id);
-      return [reconcileServerSnapshot(trip, confirmed, visitedAck, visitedAcksRef.current.get(trip.id))];
+      const latestAck = visitedAcksRef.current.get(trip.id);
+      return [reconcileServerSnapshot(trip, confirmed, visitedAtStart, visitedAck, latestAck)];
     });
     serverTripsRef.current = nextTrips;
     commitTrips(() => nextTrips.map((trip) => projectPendingState(trip)));
@@ -413,7 +426,7 @@ export function useTrips(initial?: InitialTripsState) {
           if (!res.ok) return handleApiError(res, "여행 정보를 저장하지 못했습니다.");
           const data = await readJsonSafe<{ trip?: Trip }>(res);
           if (!data?.trip) throw new Error("수정된 여행 응답이 올바르지 않습니다.");
-          const updated = reconcileResponse(data.trip, visitedAckAtStart);
+          const updated = reconcileResponse(data.trip, current, visitedAckAtStart);
           serverTripsRef.current = serverTripsRef.current.map((t) =>
             t.id === tripId ? updated : t,
           );
@@ -600,7 +613,7 @@ export function useTrips(initial?: InitialTripsState) {
               warnings?: string[];
             }>(res);
             if (!data?.trip) throw new Error("반영된 일정 응답이 올바르지 않습니다.");
-            const updated = reconcileResponse(data.trip, visitedAckAtStart);
+            const updated = reconcileResponse(data.trip, current, visitedAckAtStart);
             const applied = data.applied ?? 0;
             const touchedStopIds = findTouchedStopIds(current, updated);
 
@@ -673,7 +686,7 @@ export function useTrips(initial?: InitialTripsState) {
           if (!res.ok) return handleApiError(res, "되돌리기에 실패했습니다.");
           const data = await readJsonSafe<{ trip?: Trip; label?: string }>(res);
           if (!data?.trip) throw new Error("되돌리기 응답이 올바르지 않습니다.");
-          const restored = reconcileResponse(data.trip, visitedAckAtStart);
+          const restored = reconcileResponse(data.trip, current, visitedAckAtStart);
           const touchedStopIds = current ? findTouchedStopIds(current, restored) : [];
 
           serverTripsRef.current = serverTripsRef.current.map((t) =>
