@@ -39,6 +39,7 @@ import {
 } from "@/lib/format";
 import { newId } from "@/lib/ids";
 import { LABELS } from "@/lib/labels";
+import { summarizeOpsNotice } from "@/lib/ops-catalog";
 import type {
   ChecklistItem,
   ChecklistItemPatch,
@@ -795,50 +796,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       chat.markProposalApplied(activeTrip.id, messageId);
       flashStops(result.touchedStopIds);
 
-      const touchedTips = proposal.ops.some(
-        (op) => op.op === "add_tip" || op.op === "update_tip" || op.op === "delete_tip",
-      );
-      const touchedChecklist = proposal.ops.some(
-        (op) =>
-          op.op === "add_checklist_item" ||
-          op.op === "update_checklist_item" ||
-          op.op === "delete_checklist_item",
-      );
-      const touchedSummary = proposal.ops.some(
-        (op) =>
-          op.op === "set_hotel" ||
-          op.op === "set_trip" ||
-          op.op === "add_flight" ||
-          op.op === "update_flight" ||
-          op.op === "delete_flight" ||
-          op.op === "add_transport" ||
-          op.op === "update_transport" ||
-          op.op === "delete_transport",
-      );
-      const touchedStops =
-        result.touchedStopIds.length > 0 ||
-        proposal.ops.some(
-          (op) =>
-            op.op === "add_stop" ||
-            op.op === "update_stop" ||
-            op.op === "delete_stop" ||
-            op.op === "move_stop" ||
-            op.op === "add_day" ||
-            op.op === "update_day" ||
-            op.op === "delete_day" ||
-            op.op === "set_travel_mode",
-        );
-
-      let noticeBase = "변경 사항을 적용했습니다.";
-      if (touchedStops) {
-        noticeBase = "AI 제안을 일정에 반영했습니다.";
-      } else if (touchedTips && !touchedChecklist && !touchedSummary) {
-        noticeBase = "여행 팁에 변경 사항을 적용했습니다.";
-      } else if (touchedChecklist && !touchedTips && !touchedSummary) {
-        noticeBase = "체크리스트에 변경 사항을 적용했습니다.";
-      } else if (touchedSummary && !touchedTips && !touchedChecklist) {
-        noticeBase = "여행 요약에 변경 사항을 적용했습니다.";
-      }
+      const noticeBase = summarizeOpsNotice(proposal.ops, result.touchedStopIds);
 
       const notice =
         result.warnings.length > 0

@@ -1,4 +1,5 @@
-import { type FunctionDeclaration, type Schema, type Tool, Type } from "@google/genai";
+import { type FunctionDeclaration, type Tool, Type } from "@google/genai";
+import { buildPatchToolDeclaration } from "../ops-catalog";
 import type { PlaceCard, SourceRef } from "../types";
 
 export function stripHtml(input: string): string {
@@ -177,87 +178,6 @@ export async function lookupPlace(
   return { ok: true, place, sources };
 }
 
-const STOP_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    time: { type: Type.STRING, description: "Display time in Korean (e.g. '09:30', '점심', '선택')" },
-    name: { type: Type.STRING, description: "Place name" },
-    category: { type: Type.STRING, description: "Category (e.g. '카페', '식당', '관광', '이동', '숙소')" },
-    query: { type: Type.STRING, description: "Google Maps query ('Name City')" },
-    note: { type: Type.STRING, description: "1-2 sentence Korean note (hours, tips, etc.)" },
-    tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-    booked: { type: Type.BOOLEAN },
-    free: { type: Type.BOOLEAN },
-    lat: { type: Type.NUMBER },
-    lng: { type: Type.NUMBER },
-  },
-};
-
-const DAY_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    date: { type: Type.STRING, description: "YYYY-MM-DD" },
-    title: { type: Type.STRING },
-    summary: { type: Type.STRING },
-    travelMode: { type: Type.STRING, description: "walking | transit | driving" },
-    stops: { type: Type.ARRAY, items: STOP_SCHEMA },
-  },
-};
-
-const FLIGHT_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    label: { type: Type.STRING, description: "Leg label (e.g. '가는 편', '오는 편')" },
-    airline: { type: Type.STRING, description: "Airline name (e.g. '대한항공')" },
-    flightNumber: { type: Type.STRING, description: "Flight number (e.g. 'KE765')" },
-    date: { type: Type.STRING, description: "YYYY-MM-DD or display date" },
-    from: { type: Type.STRING, description: "Origin airport (e.g. '인천(ICN)')" },
-    to: { type: Type.STRING, description: "Destination airport (e.g. '신치토세(CTS)')" },
-    departTime: { type: Type.STRING, description: "Departure time (e.g. '08:30')" },
-    arriveTime: { type: Type.STRING, description: "Arrival time (e.g. '11:15')" },
-    duration: { type: Type.STRING },
-    terminal: { type: Type.STRING },
-    note: { type: Type.STRING },
-  },
-};
-
-const TRANSPORT_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    title: { type: Type.STRING, description: "Title in Korean (e.g. '공항 쾌속 열차', 'IC카드')" },
-    subtitle: { type: Type.STRING },
-    badge: { type: Type.STRING },
-    tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-    details: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Key Korean bullet points" },
-    linkUrl: { type: Type.STRING },
-    linkLabel: { type: Type.STRING },
-  },
-};
-
-const TIP_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    category: { type: Type.STRING, description: "Category (e.g. '맛집·카페', '교통', '안전·주의', '쇼핑')" },
-    title: { type: Type.STRING, description: "Tip title in Korean" },
-    badge: { type: Type.STRING },
-    tone: { type: Type.STRING, description: "neutral | positive | warning | accent" },
-    bullets: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Key Korean bullet points" },
-    location: { type: Type.STRING },
-    linkUrl: { type: Type.STRING },
-    linkLabel: { type: Type.STRING },
-  },
-};
-
-const CHECKLIST_ITEM_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    category: { type: Type.STRING, description: "Category (e.g. '서류·금융', '의류·방한', '임산부·건강', '전자기기')" },
-    text: { type: Type.STRING, description: "Checklist item text in Korean" },
-    note: { type: Type.STRING },
-    essential: { type: Type.BOOLEAN, description: "Whether the item is essential" },
-  },
-};
-
 export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "search_naver",
@@ -305,69 +225,7 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
       required: ["question", "options"],
     },
   },
-  {
-    name: "propose_itinerary_patch",
-    description:
-      "Create a pending trip change proposal card after research. Applied only after user approval.",
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        summary: { type: Type.STRING, description: "One-sentence Korean summary of the proposed changes" },
-        ops: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              op: {
-                type: Type.STRING,
-                description:
-                  "add_stop | update_stop | delete_stop | move_stop (within same dayId) | add_day | update_day | delete_day | set_travel_mode | set_theme | set_hotel | set_trip | add_flight | update_flight | delete_flight | add_transport | update_transport | delete_transport | add_tip | update_tip | delete_tip | add_checklist_item | update_checklist_item | delete_checklist_item",
-              },
-              dayId: { type: Type.STRING },
-              stopId: { type: Type.STRING },
-              flightId: { type: Type.STRING },
-              transportId: { type: Type.STRING },
-              tipId: { type: Type.STRING },
-              itemId: { type: Type.STRING },
-              index: { type: Type.NUMBER },
-              toIndex: { type: Type.NUMBER },
-              stop: STOP_SCHEMA,
-              day: DAY_SCHEMA,
-              flight: FLIGHT_SCHEMA,
-              transport: TRANSPORT_SCHEMA,
-              tip: TIP_SCHEMA,
-              item: CHECKLIST_ITEM_SCHEMA,
-              travelMode: { type: Type.STRING },
-              theme: { type: Type.STRING },
-              hotel: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  displayName: { type: Type.STRING },
-                  query: { type: Type.STRING },
-                  address: { type: Type.STRING },
-                  note: { type: Type.STRING },
-                },
-              },
-              trip: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  destination: { type: Type.STRING },
-                  eyebrow: { type: Type.STRING },
-                  heroImage: { type: Type.STRING },
-                  startDate: { type: Type.STRING },
-                  endDate: { type: Type.STRING },
-                },
-              },
-            },
-            required: ["op"],
-          },
-        },
-      },
-      required: ["summary", "ops"],
-    },
-  },
+  buildPatchToolDeclaration(),
 ];
 
 export function buildGeminiTools(options?: {

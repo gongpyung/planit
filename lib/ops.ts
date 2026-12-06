@@ -32,7 +32,7 @@ export type ApplyResult = {
   touchedStopIds: string[];
 };
 
-const LIMITS = {
+export const OP_LIMITS = {
   ops: 40,
   name: 120,
   category: 30,
@@ -49,7 +49,9 @@ const LIMITS = {
   checklist: 120,
   bullets: 12,
   bullet: 240,
-};
+} as const;
+
+const LIMITS = OP_LIMITS;
 
 function requiredText(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -62,7 +64,11 @@ function clearableText(value: unknown, max: number): string | undefined {
   return value.trim().slice(0, max);
 }
 
-function stringList(value: unknown, maxItems = LIMITS.tags, maxChars = LIMITS.tag): string[] | undefined {
+function stringList(
+  value: unknown,
+  maxItems: number = LIMITS.tags,
+  maxChars: number = LIMITS.tag,
+): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value
     .map((item) => requiredText(item, maxChars))
@@ -451,7 +457,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
           dropped.push("없는 장소를 수정하려 해 건너뛰었습니다.");
           break;
         }
-        const patch = stopPatchFrom(source.stop ?? source.patch);
+        const patch = stopPatchFrom(source.patch ?? source.stop);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 장소 수정을 건너뛰었습니다.");
           break;
@@ -513,7 +519,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
           dropped.push("없는 날짜를 수정하려 해 건너뛰었습니다.");
           break;
         }
-        const patch = dayPatchFrom(source.day ?? source.patch);
+        const patch = dayPatchFrom(source.patch ?? source.day);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 날짜 수정을 건너뛰었습니다.");
           break;
@@ -555,7 +561,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
         break;
       }
       case "set_hotel": {
-        const patch = hotelPatchFrom(source.hotel ?? source.patch);
+        const patch = hotelPatchFrom(source.patch ?? source.hotel);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 숙소 수정을 건너뛰었습니다.");
           break;
@@ -564,7 +570,7 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
         break;
       }
       case "set_trip": {
-        const patch = tripPatchFrom(source.trip ?? source.patch);
+        const patch = tripPatchFrom(source.patch ?? source.trip);
         if (Object.keys(patch).length === 0) {
           dropped.push("바꿀 내용이 없는 여행 정보 수정을 건너뛰었습니다.");
           break;
