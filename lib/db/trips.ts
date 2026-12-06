@@ -49,8 +49,28 @@ type RevisionSnapshot = TripData & {
   destination?: string;
 };
 
+const SEED_MAP = new Map(SEED_TRIPS.map((t) => [t.id, t]));
+
+export function hydrateSeedDefaults(trip: Trip): Trip {
+  const seed = SEED_MAP.get(trip.id);
+  if (!seed) return trip;
+  const flights = trip.flights === undefined ? seed.flights : trip.flights;
+  const transports = trip.transports === undefined ? seed.transports : trip.transports;
+  const tips = trip.tips === undefined ? seed.tips : trip.tips;
+  const checklist = trip.checklist === undefined ? seed.checklist : trip.checklist;
+  if (
+    flights === trip.flights &&
+    transports === trip.transports &&
+    tips === trip.tips &&
+    checklist === trip.checklist
+  ) {
+    return trip;
+  }
+  return { ...trip, flights, transports, tips, checklist };
+}
+
 function rowToTrip(row: TripRow): Trip {
-  return {
+  return hydrateSeedDefaults({
     id: row.id,
     title: row.title,
     destination: row.destination,
@@ -61,11 +81,15 @@ function rowToTrip(row: TripRow): Trip {
     heroImage: row.data.heroImage,
     hotel: row.data.hotel,
     days: row.data.days,
+    flights: row.data.flights,
+    transports: row.data.transports,
+    tips: row.data.tips,
+    checklist: row.data.checklist,
     visited: Array.isArray(row.visited) ? row.visited : [],
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-  };
+  });
 }
 
 function tripToData(trip: Trip): TripData {
@@ -76,6 +100,10 @@ function tripToData(trip: Trip): TripData {
     heroImage: trip.heroImage,
     hotel: trip.hotel,
     days: trip.days,
+    ...(trip.flights !== undefined ? { flights: trip.flights } : {}),
+    ...(trip.transports !== undefined ? { transports: trip.transports } : {}),
+    ...(trip.tips !== undefined ? { tips: trip.tips } : {}),
+    ...(trip.checklist !== undefined ? { checklist: trip.checklist } : {}),
   };
 }
 
@@ -205,6 +233,10 @@ export function createTripsRepo(
           travelMode: "walking",
           stops: [],
         })),
+        flights: [],
+        transports: [],
+        tips: [],
+        checklist: [],
         visited: [],
         version: 1,
         createdAt: now,
@@ -368,6 +400,10 @@ export function createTripsRepo(
             heroImage: snap.heroImage,
             hotel: snap.hotel,
             days: snap.days,
+            ...(snap.flights !== undefined ? { flights: snap.flights } : {}),
+            ...(snap.transports !== undefined ? { transports: snap.transports } : {}),
+            ...(snap.tips !== undefined ? { tips: snap.tips } : {}),
+            ...(snap.checklist !== undefined ? { checklist: snap.checklist } : {}),
           },
           version: nextVersion,
           updated_at: now,

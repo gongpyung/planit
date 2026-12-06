@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createChatRepo } from "@/lib/db/chat";
-import { ConflictError, createTripsRepo, ReadOnlyTripError } from "@/lib/db/trips";
+import { ConflictError, createTripsRepo, hydrateSeedDefaults, ReadOnlyTripError } from "@/lib/db/trips";
 import type { Trip } from "@/lib/types";
 
 function makeInMemorySupabase() {
@@ -407,5 +407,118 @@ describe("trips repository", () => {
     await expect(
       repo.applyTripOps(sapporo.id, okEdit.trip.version, [{ op: "set_theme", theme: "ocean" }], "종료 후 수정"),
     ).rejects.toBeInstanceOf(ReadOnlyTripError);
+  });
+
+  it("hydrates missing summary/tips/checklist on legacy trip-sapporo rows once without overriding explicit edits", async () => {
+    const db = makeInMemorySupabase();
+    // Simulate a legacy Supabase row created before flights/tips/checklist existed
+    db.tables.trips.set("trip-sapporo", {
+      id: "trip-sapporo",
+      title: "🇯🇵 삿포로",
+      destination: "삿포로, 홋카이도",
+      theme: "airbnb",
+      data: {
+        eyebrow: "2026년 12월 17일 - 12월 20일",
+        startDate: "2026-12-17",
+        endDate: "2026-12-20",
+        heroImage: "",
+        hotel: { name: "Granbell", displayName: "그랑벨", query: "Granbell" },
+        days: [{ id: "sp-d1", date: "2026-12-17", title: "1일차", summary: "", travelMode: "transit", stops: [] }],
+      },
+      visited: [],
+      version: 1,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    });
+
+    const repo = createTripsRepo(db as any, { todayIso: () => "2026-12-06" });
+    const loaded = await repo.getTrip("trip-sapporo");
+    expect(loaded?.flights?.length).toBeGreaterThanOrEqual(2);
+    expect(loaded?.transports?.length).toBeGreaterThanOrEqual(1);
+    expect(loaded?.tips?.length).toBeGreaterThanOrEqual(4);
+    expect(loaded?.checklist?.length).toBeGreaterThanOrEqual(12);
+
+    const listed = await repo.listTrips();
+    const listedSapporo = listed.find((t) => t.id === "trip-sapporo");
+    expect(listedSapporo?.flights?.length).toBeGreaterThanOrEqual(2);
+
+    // Deleting all flights persists [] and must NOT re-hydrate them on next read
+    const deleteOps = loaded!.flights!.map((f) => ({ op: "delete_flight" as const, flightId: f.id }));
+    const { trip: afterDelete } = await repo.applyTripOps("trip-sapporo", 1, deleteOps, "항공편 삭제");
+    expect(afterDelete.flights).toEqual([]);
+    expect(afterDelete.transports?.length).toBeGreaterThanOrEqual(1);
+    expect(afterDelete.tips?.length).toBeGreaterThanOrEqual(4);
+    expect(afterDelete.checklist?.length).toBeGreaterThanOrEqual(12);
+
+    const reloaded = await repo.getTrip("trip-sapporo");
+    expect(reloaded?.flights).toEqual([]);
+
+    // updateTripMeta preserves explicit [] and other hydrated fields
+    const afterMeta = await repo.updateTripMeta("trip-sapporo", reloaded!.version, { title: "🇯🇵 삿포로 수정" });
+    expect(afterMeta.flights).toEqual([]);
+    expect(afterMeta.tips?.length).toBeGreaterThanOrEqual(4);
+
+    // Undo meta edit, then undo flight deletion to restore pre-delete snapshot (with hydrated flights!)
+    await repo.undoTrip("trip-sapporo");
+    const { trip: undone } = await repo.undoTrip("trip-sapporo");
+    expect(undone.flights?.length).toBeGreaterThanOrEqual(2);
+    expect(undone.transports?.length).toBeGreaterThanOrEqual(1);
+    expect(undone.tips?.length).toBeGreaterThanOrEqual(4);
+    expect(undone.checklist?.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it("initializes empty flights, transports, tips, and checklist arrays on newly created trips", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db as any, { todayIso: () => "2026-12-06" });
+    const created = await repo.createTrip({
+      title: "도쿄",
+      destination: "도쿄, 일본",
+      startDate: "2026-12-25",
+      endDate: "2026-12-27",
+      hotelName: "호텔",
+      theme: "airbnb",
+      heroImage: "",
+    });
+    expect(created.flights).toEqual([]);
+    expect(created.transports).toEqual([]);
+    expect(created.tips).toEqual([]);
+    expect(created.checklist).toEqual([]);
+
+    const fetched = await repo.getTrip(created.id);
+    expect(fetched?.flights).toEqual([]);
+    expect(fetched?.transports).toEqual([]);
+    expect(fetched?.tips).toEqual([]);
+    expect(fetched?.checklist).toEqual([]);
+  });
+
+  it("hydrateSeedDefaults only fills undefined fields for seeded trips with defaults", () => {
+    const customSapporo = {
+      id: "trip-sapporo",
+      title: "삿포로",
+      destination: "삿포로",
+      theme: "airbnb" as const,
+      eyebrow: "",
+      heroImage: "",
+      hotel: { name: "H", displayName: "H", query: "H" },
+      days: [],
+      flights: [],
+      tips: undefined,
+      visited: [],
+      version: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const hydrated = hydrateSeedDefaults(customSapporo);
+    expect(hydrated.flights).toEqual([]);
+    expect(hydrated.transports?.length).toBe(1);
+    expect(hydrated.tips?.length).toBe(5);
+    expect(hydrated.checklist?.length).toBe(18);
+
+    // Calling again returns same object reference (no-op)
+    expect(hydrateSeedDefaults(hydrated)).toBe(hydrated);
+
+    // Non-seeded trip is untouched
+    const other = { ...customSapporo, id: "trip-custom", flights: undefined };
+    expect(hydrateSeedDefaults(other)).toBe(other);
   });
 });
