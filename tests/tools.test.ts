@@ -1,6 +1,6 @@
 import type { ToolListUnion } from "@google/genai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildSystemPrompt, compactTrip } from "@/lib/ai/prompt";
+import { buildSystemPrompt, compactTrip, isSapporoTrip } from "@/lib/ai/prompt";
 import { buildGeminiTools, lookupPlace, searchNaver } from "@/lib/ai/tools";
 import type { Trip } from "@/lib/types";
 
@@ -106,6 +106,13 @@ describe("AI research tools", () => {
       "search_naver",
       "lookup_place",
       "ask_user_clarification",
+    ]);
+
+    const minimalTools = buildGeminiTools({ readOnly: false, naver: false, places: false });
+    const minimalDecls = minimalTools[1].functionDeclarations as Array<Record<string, unknown>>;
+    expect(minimalDecls.map((d) => d.name)).toEqual([
+      "ask_user_clarification",
+      "propose_itinerary_patch",
     ]);
   });
 
@@ -257,29 +264,84 @@ describe("AI research tools", () => {
     expect(compacted.days[0].stops).toHaveLength(24);
     expect(compacted.days[0].stops[0].note).toHaveLength(200);
     expect(compacted.days[0].stops[0].tags).toHaveLength(10);
-    expect(compacted.days[0].stops[0].booked).toBe(false);
+    expect(compacted.days[0].stops[0].booked).toBeUndefined();
+    expect(compacted.days[0].stops[0].query).toBe("Stop 0 Otaru");
 
-    const promptEnabled = buildSystemPrompt(sampleTrip, { naver: true, places: true }, new Date("2026-11-29T00:00:00Z"));
-    expect(promptEnabled).toContain("search_naver 우선");
-    expect(promptEnabled).toContain("lookup_place로 검증");
+    const sapporoTripSample: Trip = {
+      ...sampleTrip,
+      id: "trip-sapporo",
+      title: "🇯🇵 삿포로",
+      destination: "삿포로, 홋카이도",
+      days: [
+        {
+          id: "day-0",
+          date: "2026-12-17",
+          title: "1일차",
+          summary: "",
+          travelMode: "transit",
+          stops: [
+            {
+              id: "stop-1",
+              time: "19:00",
+              name: "다루마",
+              category: "식당",
+              query: "Daruma Sapporo",
+              lat: 43.054,
+              lng: 141.353,
+              note: "",
+              tags: [],
+              booked: true,
+            },
+          ],
+        },
+      ],
+    };
+    const compactedSapporo = compactTrip(sapporoTripSample);
+    expect(compactedSapporo.days[0].stops[0]).toMatchObject({
+      query: "Daruma Sapporo",
+      lat: 43.054,
+      lng: 141.353,
+      booked: true,
+    });
+    expect(compactedSapporo.days[0].stops[0].tags).toBeUndefined();
+
+    expect(isSapporoTrip(sapporoTripSample)).toBe(true);
+    expect(isSapporoTrip({ id: "copy-1", title: "Sapporo Clone", destination: "Hokkaido" })).toBe(true);
+    expect(isSapporoTrip(sampleTrip)).toBe(false);
+
+    const promptEnabled = buildSystemPrompt(
+      sapporoTripSample,
+      { naver: true, places: true },
+      new Date("2026-11-29T00:00:00Z"),
+    );
+    expect(promptEnabled).toContain("prioritize search_naver");
+    expect(promptEnabled).toContain("verify via lookup_place");
     expect(promptEnabled).toContain("2026-11-29");
-    expect(promptEnabled).toContain("임산부");
-    expect(promptEnabled).toContain("날음식");
-    expect(promptEnabled).toContain("온천");
+    expect(promptEnabled).toContain("Pregnancy safety");
+    expect(promptEnabled).toContain("raw food");
+    expect(promptEnabled).toContain("onsen");
+    expect(promptEnabled).toContain("move_stop only reorders within the same dayId");
 
-    const promptFallback = buildSystemPrompt(sampleTrip, { naver: false, places: false }, new Date("2026-11-29T00:00:00Z"));
-    expect(promptFallback).not.toContain("search_naver 우선");
-    expect(promptFallback).toContain("google_search 사용");
-    expect(promptFallback).toContain("google_search로 확인");
+    const promptNonSapporo = buildSystemPrompt(
+      { ...sampleTrip, id: "trip-sydney", title: "시드니", destination: "Sydney" },
+      { naver: false, places: false },
+      new Date("2026-11-29T00:00:00Z"),
+    );
+    expect(promptNonSapporo).not.toContain("prioritize search_naver");
+    expect(promptNonSapporo).toContain("use googleSearch");
+    expect(promptNonSapporo).toContain("verify via googleSearch");
+    expect(promptNonSapporo).not.toContain("Pregnancy safety");
 
     const promptReadOnly = buildSystemPrompt(
-      sampleTrip,
+      sapporoTripSample,
       { naver: true, places: true, readOnly: true },
       new Date("2026-12-01T00:00:00Z"),
     );
-    expect(promptReadOnly).toContain("읽기 전용");
+    expect(promptReadOnly).toContain("read-only");
     expect(promptReadOnly).toContain("복제");
     expect(promptReadOnly).not.toContain("propose_itinerary_patch");
+    expect(promptReadOnly).not.toContain("Trip theme presets");
+    expect(promptReadOnly).toContain("Pregnancy safety");
   });
 
   it("returns ok:false instead of throwing on fetch timeout or invalid JSON", async () => {

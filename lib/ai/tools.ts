@@ -180,11 +180,11 @@ export async function lookupPlace(
 const STOP_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
-    time: { type: Type.STRING, description: "표시 시간 (예: '09:30', '점심', '선택')" },
-    name: { type: Type.STRING, description: "장소 이름" },
-    category: { type: Type.STRING, description: "분류 (예: 카페, 식당, 관광, 이동, 숙소)" },
-    query: { type: Type.STRING, description: "Google Maps 검색어 ('상호명 지역명')" },
-    note: { type: Type.STRING, description: "한두 문장 메모 (영업시간·팁 등)" },
+    time: { type: Type.STRING, description: "Display time in Korean (e.g. '09:30', '점심', '선택')" },
+    name: { type: Type.STRING, description: "Place name" },
+    category: { type: Type.STRING, description: "Category (e.g. '카페', '식당', '관광', '이동', '숙소')" },
+    query: { type: Type.STRING, description: "Google Maps query ('Name City')" },
+    note: { type: Type.STRING, description: "1-2 sentence Korean note (hours, tips, etc.)" },
     tags: { type: Type.ARRAY, items: { type: Type.STRING } },
     booked: { type: Type.BOOLEAN },
     free: { type: Type.BOOLEAN },
@@ -207,14 +207,14 @@ const DAY_SCHEMA: Schema = {
 const FLIGHT_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
-    label: { type: Type.STRING, description: "구간 표시 (예: '가는 편', '오는 편')" },
-    airline: { type: Type.STRING, description: "항공사 (예: '진에어')" },
-    flightNumber: { type: Type.STRING, description: "편명 (예: 'LJ301')" },
-    date: { type: Type.STRING, description: "YYYY-MM-DD 또는 표시 날짜" },
-    from: { type: Type.STRING, description: "출발지·공항 (예: '인천(ICN)')" },
-    to: { type: Type.STRING, description: "도착지·공항 (예: '신치토세(CTS)')" },
-    departTime: { type: Type.STRING, description: "출발 시각 (예: '08:30')" },
-    arriveTime: { type: Type.STRING, description: "도착 시각 (예: '11:15')" },
+    label: { type: Type.STRING, description: "Leg label (e.g. '가는 편', '오는 편')" },
+    airline: { type: Type.STRING, description: "Airline name (e.g. '대한항공')" },
+    flightNumber: { type: Type.STRING, description: "Flight number (e.g. 'KE765')" },
+    date: { type: Type.STRING, description: "YYYY-MM-DD or display date" },
+    from: { type: Type.STRING, description: "Origin airport (e.g. '인천(ICN)')" },
+    to: { type: Type.STRING, description: "Destination airport (e.g. '신치토세(CTS)')" },
+    departTime: { type: Type.STRING, description: "Departure time (e.g. '08:30')" },
+    arriveTime: { type: Type.STRING, description: "Arrival time (e.g. '11:15')" },
     duration: { type: Type.STRING },
     terminal: { type: Type.STRING },
     note: { type: Type.STRING },
@@ -224,11 +224,11 @@ const FLIGHT_SCHEMA: Schema = {
 const TRANSPORT_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
-    title: { type: Type.STRING, description: "제목 (예: '공항 쾌속 열차', 'IC카드')" },
+    title: { type: Type.STRING, description: "Title in Korean (e.g. '공항 쾌속 열차', 'IC카드')" },
     subtitle: { type: Type.STRING },
     badge: { type: Type.STRING },
     tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-    details: { type: Type.ARRAY, items: { type: Type.STRING }, description: "핵심 안내 문장 목록" },
+    details: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Key Korean bullet points" },
     linkUrl: { type: Type.STRING },
     linkLabel: { type: Type.STRING },
   },
@@ -237,11 +237,11 @@ const TRANSPORT_SCHEMA: Schema = {
 const TIP_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
-    category: { type: Type.STRING, description: "분류 (예: '맛집·카페', '교통', '안전·주의', '쇼핑')" },
-    title: { type: Type.STRING, description: "팁 제목" },
+    category: { type: Type.STRING, description: "Category (e.g. '맛집·카페', '교통', '안전·주의', '쇼핑')" },
+    title: { type: Type.STRING, description: "Tip title in Korean" },
     badge: { type: Type.STRING },
     tone: { type: Type.STRING, description: "neutral | positive | warning | accent" },
-    bullets: { type: Type.ARRAY, items: { type: Type.STRING }, description: "핵심 불릿 목록" },
+    bullets: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Key Korean bullet points" },
     location: { type: Type.STRING },
     linkUrl: { type: Type.STRING },
     linkLabel: { type: Type.STRING },
@@ -251,10 +251,10 @@ const TIP_SCHEMA: Schema = {
 const CHECKLIST_ITEM_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
-    category: { type: Type.STRING, description: "분류 (예: '서류·금융', '의류·방한', '임산부·건강', '전자기기')" },
-    text: { type: Type.STRING, description: "준비물 항목 내용" },
+    category: { type: Type.STRING, description: "Category (e.g. '서류·금융', '의류·방한', '임산부·건강', '전자기기')" },
+    text: { type: Type.STRING, description: "Checklist item text in Korean" },
     note: { type: Type.STRING },
-    essential: { type: Type.BOOLEAN, description: "필수 준비물 여부" },
+    essential: { type: Type.BOOLEAN, description: "Whether the item is essential" },
   },
 };
 
@@ -262,13 +262,13 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "search_naver",
     description:
-      "네이버 블로그·카페·웹 문서를 검색해 한국인 여행자의 최신 후기, 웨이팅, 영업 팁을 조사한다.",
+      "Search Naver blogs, cafes, or web docs for recent Korean traveler reviews, wait times, and practical tips.",
     parameters: {
       type: Type.OBJECT,
       properties: {
-        query: { type: Type.STRING, description: "한국어 검색어 (예: '오타루 르타오 본점 웨이팅')" },
-        target: { type: Type.STRING, description: "blog | cafe | web (기본 blog)" },
-        limit: { type: Type.NUMBER, description: "1~5 사이 결과 수" },
+        query: { type: Type.STRING, description: "Korean search query (e.g. '오타루 르타오 본점 웨이팅')" },
+        target: { type: Type.STRING, description: "blog | cafe | web (default: blog)" },
+        limit: { type: Type.NUMBER, description: "Result count from 1 to 5" },
       },
       required: ["query"],
     },
@@ -276,12 +276,12 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "lookup_place",
     description:
-      "Google Places API로 특정 장소의 공식 주소, 영업시간, 평점, 위경도(lat/lng), 지도 링크를 확인한다.",
+      "Look up official address, opening hours, rating, coordinates (lat/lng), and Google Maps URI via Google Places API.",
     parameters: {
       type: Type.OBJECT,
       properties: {
-        query: { type: Type.STRING, description: "상호명 + 도시 (예: 'LeTAO Main Store Otaru')" },
-        region: { type: Type.STRING, description: "국가 코드 (예: JP, AU, KR)" },
+        query: { type: Type.STRING, description: "Place name + city (e.g. 'LeTAO Main Store Otaru')" },
+        region: { type: Type.STRING, description: "ISO country code (e.g. JP, AU, KR)" },
       },
       required: ["query"],
     },
@@ -289,18 +289,18 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "ask_user_clarification",
     description:
-      "날짜·취향·예산·이동 수단·대상 날짜 등 조건이 모호해 임의로 고르면 안 될 때 사용자에게 먼저 질문한다.",
+      "Ask the user before proceeding when dates, preferences, budget, transit mode, or target day/stop are too ambiguous to guess.",
     parameters: {
       type: Type.OBJECT,
       properties: {
-        question: { type: Type.STRING, description: "사용자에게 묻는 짧고 명확한 한국어 질문" },
-        context: { type: Type.STRING, description: "왜 이 선택이 필요한지 한 줄 배경 설명" },
+        question: { type: Type.STRING, description: "Short, clear question in Korean" },
+        context: { type: Type.STRING, description: "One-line Korean explanation of why this choice is needed" },
         options: {
           type: Type.ARRAY,
           items: { type: Type.STRING },
-          description: "2~4개의 빠른 선택지 칩",
+          description: "2-4 quick-reply chip labels in Korean",
         },
-        allowFreeText: { type: Type.BOOLEAN, description: "직접 입력 허용 여부" },
+        allowFreeText: { type: Type.BOOLEAN, description: "Whether free-text input is allowed" },
       },
       required: ["question", "options"],
     },
@@ -308,11 +308,11 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "propose_itinerary_patch",
     description:
-      "조사를 마친 뒤 일정표에 반영할 변경 제안 카드를 생성한다. 사용자가 버튼을 눌러 승인해야 반영된다.",
+      "Create a pending trip change proposal card after research. Applied only after user approval.",
     parameters: {
       type: Type.OBJECT,
       properties: {
-        summary: { type: Type.STRING, description: "무엇이 어떻게 바뀌는지 한 문장 요약" },
+        summary: { type: Type.STRING, description: "One-sentence Korean summary of the proposed changes" },
         ops: {
           type: Type.ARRAY,
           items: {
@@ -321,7 +321,7 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
               op: {
                 type: Type.STRING,
                 description:
-                  "add_stop | update_stop | delete_stop | move_stop | add_day | update_day | delete_day | set_travel_mode | set_theme | set_hotel | set_trip | add_flight | update_flight | delete_flight | add_transport | update_transport | delete_transport | add_tip | update_tip | delete_tip | add_checklist_item | update_checklist_item | delete_checklist_item",
+                  "add_stop | update_stop | delete_stop | move_stop (within same dayId) | add_day | update_day | delete_day | set_travel_mode | set_theme | set_hotel | set_trip | add_flight | update_flight | delete_flight | add_transport | update_transport | delete_transport | add_tip | update_tip | delete_tip | add_checklist_item | update_checklist_item | delete_checklist_item",
               },
               dayId: { type: Type.STRING },
               stopId: { type: Type.STRING },
@@ -370,9 +370,16 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
-export function buildGeminiTools(options?: { readOnly?: boolean }): Tool[] {
-  const declarations = options?.readOnly
-    ? AGENT_FUNCTION_DECLARATIONS.filter((decl) => decl.name !== "propose_itinerary_patch")
-    : AGENT_FUNCTION_DECLARATIONS;
+export function buildGeminiTools(options?: {
+  readOnly?: boolean;
+  naver?: boolean;
+  places?: boolean;
+}): Tool[] {
+  const declarations = AGENT_FUNCTION_DECLARATIONS.filter((decl) => {
+    if (options?.readOnly && decl.name === "propose_itinerary_patch") return false;
+    if (options?.naver === false && decl.name === "search_naver") return false;
+    if (options?.places === false && decl.name === "lookup_place") return false;
+    return true;
+  });
   return [{ googleSearch: {} }, { functionDeclarations: declarations }];
 }

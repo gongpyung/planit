@@ -168,9 +168,11 @@ export async function runAgentTurn(params: {
   const ai = params.client ?? new GoogleGenAI({ apiKey: params.apiKey });
   const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
   const readOnly = Boolean(params.readOnly);
+  const hasNaver = Boolean(process.env.NAVER_CLIENT_ID?.trim() && process.env.NAVER_CLIENT_SECRET?.trim());
+  const hasPlaces = Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim());
   const systemInstruction = buildSystemPrompt(params.trip, {
-    naver: Boolean(process.env.NAVER_CLIENT_ID?.trim() && process.env.NAVER_CLIENT_SECRET?.trim()),
-    places: Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim()),
+    naver: hasNaver,
+    places: hasPlaces,
     readOnly,
   });
 
@@ -254,7 +256,7 @@ export async function runAgentTurn(params: {
         contents,
         config: {
           systemInstruction,
-          tools: buildGeminiTools({ readOnly }),
+          tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
           toolConfig: { includeServerSideToolInvocations: true },
           temperature: 0.4,
           maxOutputTokens: 8192,
@@ -557,8 +559,8 @@ export async function runAgentTurn(params: {
     const synthBudgetMs = Math.max(0, totalDeadline - Date.now());
     if (synthBudgetMs >= 2_000) {
       const synthPromptText = proposal
-        ? "위 조사 결과와 제안 내용을 바탕으로 사용자에게 한국어 마크다운으로 간결하고 명확하게 최종 답변을 작성해 주세요."
-        : "지금까지 조사한 내용을 바탕으로 사용자에게 한국어 마크다운으로 간결하고 명확하게 최종 답변을 작성해 주세요.";
+        ? "Write a concise, clear final response in Korean markdown based on the research and proposal above, noting that the proposal awaits user approval."
+        : "Write a concise, clear final response in Korean markdown based on the research results above.";
       const lastTurn = contents[contents.length - 1];
       if (lastTurn?.role === "user" && Array.isArray(lastTurn.parts)) {
         lastTurn.parts.push({ text: synthPromptText });
