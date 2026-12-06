@@ -246,7 +246,11 @@ type StopRowProps = Pick<ItineraryListProps, "onSelectStop" | "onToggleVisited" 
 };
 
 function SortableStopRow(props: StopRowProps) {
-  const sortable = useSortable({ id: props.stop.id, disabled: props.disabled || props.filtered });
+  const sortable = useSortable({
+    id: props.stop.id,
+    disabled: props.disabled || props.filtered,
+    transition: { duration: 160, easing: "ease" },
+  });
   return <StopRow {...props} sortable={sortable} />;
 }
 
