@@ -105,7 +105,7 @@ npm install
 
 ### 2. Supabase 데이터베이스 초기화
 
-Supabase SQL Editor에서 [`supabase/migrations/001_init.sql`](./supabase/migrations/001_init.sql)을 실행해 테이블(`trips`, `trip_revisions`, `chat_messages`, `share_links`)과 보안 정책을 생성합니다.
+Supabase SQL Editor에서 [`supabase/migrations/001_init.sql`](./supabase/migrations/001_init.sql)과 [`supabase/migrations/002_atomic_revisions.sql`](./supabase/migrations/002_atomic_revisions.sql)을 순서대로 실행해 테이블(`trips`, `trip_revisions`, `chat_messages`, `share_links`), 보안 정책, 원자적 저장·되돌리기 RPC 함수를 생성합니다.
 
 ### 3. 환경 변수 설정 (`.env.local`)
 
@@ -174,7 +174,7 @@ npm run dev
 
 - **Runtime & Node 버전:** Next.js 15 App Router 표준 프리셋으로 배포하며 Node.js 22 LTS 환경을 권장합니다. `/api/chat`은 SSE 스트리밍 응답을 위해 `runtime = "nodejs"`, `maxDuration = 60`을 사용하므로 사용 중인 Vercel 플랜의 함수 최대 실행 시간을 확인하세요.
 - **환경 변수:** [`.env.example`](./.env.example)의 모든 키를 Vercel Project Settings → Environment Variables에 등록하세요. 모든 비밀키는 서버 전용이며 `NEXT_PUBLIC_` 접두사를 사용하지 않습니다.
-- **데이터베이스:** 배포 전 프로덕션 Supabase 프로젝트에 [`supabase/migrations/001_init.sql`](./supabase/migrations/001_init.sql)을 적용하면 첫 접속 시 기본 시드 여행 일정이 자동 생성됩니다.
+- **데이터베이스:** 배포 전 프로덕션 Supabase 프로젝트에 [`supabase/migrations/001_init.sql`](./supabase/migrations/001_init.sql)과 [`supabase/migrations/002_atomic_revisions.sql`](./supabase/migrations/002_atomic_revisions.sql)을 적용하면 첫 접속 시 기본 시드 여행 일정이 자동 생성되고 원자적 저장·되돌리기 RPC가 활성화됩니다.
 
 </details>
 
