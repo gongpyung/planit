@@ -114,4 +114,181 @@ describe("ops engine", () => {
     expect(valid?.theme).toBe("airbnb");
     expect(valid?.heroImage).toBe("");
   });
+
+  it("normalizes and applies flight, transport, tip, and checklist ops and preserves empty arrays after delete", () => {
+    const { ops, dropped } = normalizeOps(
+      [
+        {
+          op: "add_flight",
+          flight: {
+            label: "가는 편",
+            airline: "대한항공",
+            flightNumber: "KE 765",
+            date: "2026-12-17",
+            from: "인천 (ICN)",
+            to: "신치토세 (CTS)",
+            departTime: "10:05",
+            arriveTime: "12:50",
+            duration: "2시간 45분",
+          },
+        },
+        {
+          op: "add_transport",
+          transport: {
+            title: "신치토세 → 삿포로역",
+            subtitle: "JR 쾌속 에어포트",
+            tags: ["약 37분", "1,230엔"],
+            details: ["자유석 Suica 태그 가능"],
+            linkUrl: "javascript:alert(1)",
+          },
+        },
+        {
+          op: "add_tip",
+          tip: {
+            category: "ATM",
+            title: "세븐은행 ATM",
+            badge: "0원 추천",
+            tone: "positive",
+            bullets: ["신치토세 국제선 2층 도착로비"],
+          },
+        },
+        {
+          op: "add_checklist_item",
+          item: {
+            category: "임산부 · 건강",
+            text: "산모수첩",
+            essential: true,
+          },
+        },
+      ],
+      baseTrip,
+    );
+    expect(dropped).toEqual([]);
+    expect(ops).toHaveLength(4);
+
+    const added = applyOps(baseTrip, ops).trip;
+    expect(added.flights).toHaveLength(1);
+    expect(added.transports?.[0].linkUrl).toBeUndefined();
+    expect(added.tips?.[0].tone).toBe("positive");
+    expect(added.checklist?.[0].essential).toBe(true);
+
+    const flightId = added.flights![0].id;
+    const tipId = added.tips![0].id;
+    const itemId = added.checklist![0].id;
+
+    const { ops: editOps, dropped: editDropped } = normalizeOps(
+      [
+        { op: "update_flight", flightId, patch: { terminal: "제2터미널" } },
+        { op: "update_tip", tipId, patch: { badge: "수수료 0원", tone: "accent" } },
+        { op: "update_checklist_item", itemId, patch: { note: "영문 임신확인서 동봉" } },
+        { op: "delete_flight", flightId },
+      ],
+      added,
+    );
+    expect(editDropped).toEqual([]);
+    const edited = applyOps(added, editOps).trip;
+    expect(edited.flights).toEqual([]);
+    expect(edited.tips?.[0].badge).toBe("수수료 0원");
+    expect(edited.checklist?.[0].note).toBe("영문 임신확인서 동봉");
+  });
+
+  it("coerces optional flights, transports, tips, and checklist while keeping omitted fields undefined", () => {
+    const minimal = coerceTrip({
+      title: "기존 여행",
+      days: [{ date: "2026-12-17", stops: [{ name: "스팟" }] }],
+    });
+    expect(minimal?.flights).toBeUndefined();
+    expect(minimal?.tips).toBeUndefined();
+    expect(minimal?.checklist).toBeUndefined();
+
+    const rich = coerceTrip({
+      title: "확장 여행",
+      days: [{ date: "2026-12-17", stops: [{ name: "스팟" }] }],
+      flights: [
+        {
+          id: "fl-1",
+          label: "가는 편",
+          airline: "대한항공",
+          flightNumber: "KE 765",
+          date: "2026-12-17",
+          from: "ICN",
+          to: "CTS",
+          departTime: "10:05",
+          arriveTime: "12:50",
+        },
+      ],
+      transports: [{ id: "tr-1", title: "JR", details: ["37분"], linkUrl: "https://example.com" }],
+      tips: [{ id: "tp-1", category: "결제", title: "JPY 선택", bullets: ["엔화 선택"], tone: "bad" }],
+      checklist: [{ id: "ck-1", category: "서류", text: "여권", essential: true }],
+    });
+    expect(rich?.flights).toHaveLength(1);
+    expect(rich?.transports?.[0].linkUrl).toBe("https://example.com/");
+    expect(rich?.tips?.[0].tone).toBe("neutral");
+    expect(rich?.checklist?.[0].essential).toBe(true);
+
+    const cleared = coerceTrip({
+      title: "삭제 완료 여행",
+      days: [{ date: "2026-12-17", stops: [{ name: "스팟" }] }],
+      flights: [],
+      transports: [],
+      tips: [],
+      checklist: [],
+    });
+    expect(cleared?.flights).toEqual([]);
+    expect(cleared?.transports).toEqual([]);
+    expect(cleared?.tips).toEqual([]);
+    expect(cleared?.checklist).toEqual([]);
+  });
+
+  it("handles update_transport linkUrl clearing, delete ops for transport/tip/checklist, and flight limits", () => {
+    const { ops: addOps } = normalizeOps(
+      [
+        {
+          op: "add_transport",
+          transport: { title: "버스", details: ["1시간"], linkUrl: "https://example.com/bus" },
+        },
+        { op: "add_tip", tip: { title: "팁1", bullets: ["내용"] } },
+        { op: "add_checklist_item", item: { text: "우산" } },
+      ],
+      baseTrip,
+    );
+    const added = applyOps(baseTrip, addOps).trip;
+    const transportId = added.transports![0].id;
+    const tipId = added.tips![0].id;
+    const itemId = added.checklist![0].id;
+
+    const { ops: clearOps, dropped: clearDropped } = normalizeOps(
+      [
+        { op: "update_transport", transportId, patch: { linkUrl: "" } },
+        { op: "update_transport", transportId, patch: { linkUrl: "javascript:alert(1)" } },
+      ],
+      added,
+    );
+    expect(clearOps).toHaveLength(1);
+    expect(clearDropped).toHaveLength(1);
+    const cleared = applyOps(added, clearOps).trip;
+    expect(cleared.transports?.[0].linkUrl).toBeUndefined();
+
+    const { ops: delOps, dropped: delDropped } = normalizeOps(
+      [
+        { op: "delete_transport", transportId },
+        { op: "delete_tip", tipId },
+        { op: "delete_checklist_item", itemId },
+      ],
+      cleared,
+    );
+    expect(delDropped).toEqual([]);
+    const deleted = applyOps(cleared, delOps).trip;
+    expect(deleted.transports).toEqual([]);
+    expect(deleted.tips).toEqual([]);
+    expect(deleted.checklist).toEqual([]);
+
+    const manyFlights = Array.from({ length: 22 }, (_, i) => ({
+      op: "add_flight",
+      flight: { flightNumber: `KE ${100 + i}`, from: "ICN", to: "CTS" },
+    }));
+    const limitRes = normalizeOps(manyFlights, baseTrip);
+    expect(limitRes.ops).toHaveLength(20);
+    expect(limitRes.dropped).toHaveLength(2);
+  });
 });

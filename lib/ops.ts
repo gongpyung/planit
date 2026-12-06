@@ -2,16 +2,26 @@ import { addDays, isIsoDate, monthDay, safeHeroUrl } from "./format";
 import { newId } from "./ids";
 import { isThemeId } from "./themes";
 import {
+  TIP_TONES,
   TRAVEL_MODES,
+  type ChecklistItem,
+  type ChecklistItemPatch,
   type Day,
   type DayPatch,
+  type FlightLeg,
+  type FlightPatch,
   type HotelPatch,
   type Op,
   type Stop,
   type StopPatch,
+  type TipPatch,
+  type TipTone,
+  type TransportInfo,
+  type TransportPatch,
   type TravelMode,
   type Trip,
   type TripMetaPatch,
+  type TripTip,
 } from "./types";
 
 export type ApplyResult = {
@@ -33,6 +43,12 @@ const LIMITS = {
   tag: 30,
   stopsPerDay: 24,
   daysPerTrip: 60,
+  flights: 20,
+  transports: 20,
+  tips: 60,
+  checklist: 120,
+  bullets: 12,
+  bullet: 240,
 };
 
 function requiredText(value: unknown, max: number): string | undefined {
@@ -46,12 +62,34 @@ function clearableText(value: unknown, max: number): string | undefined {
   return value.trim().slice(0, max);
 }
 
-function stringList(value: unknown): string[] | undefined {
+function stringList(value: unknown, maxItems = LIMITS.tags, maxChars = LIMITS.tag): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value
-    .map((item) => requiredText(item, LIMITS.tag))
+    .map((item) => requiredText(item, maxChars))
     .filter((item): item is string => Boolean(item))
-    .slice(0, LIMITS.tags);
+    .slice(0, maxItems);
+}
+
+function bulletList(value: unknown): string[] | undefined {
+  return stringList(value, LIMITS.bullets, LIMITS.bullet);
+}
+
+function tipTone(value: unknown): TipTone | undefined {
+  return TIP_TONES.find((t) => t === value);
+}
+
+function assignSafeUrl(
+  raw: unknown,
+  onClear: () => void,
+  onSet: (url: string) => void,
+): void {
+  if (typeof raw !== "string") return;
+  if (raw.trim() === "") {
+    onClear();
+    return;
+  }
+  const safe = safeHeroUrl(raw);
+  if (safe) onSet(safe);
 }
 
 function bool(value: unknown): boolean | undefined {
@@ -181,6 +219,200 @@ function tripPatchFrom(raw: unknown): TripMetaPatch {
   }
   if (isIsoDate(s.startDate)) patch.startDate = s.startDate;
   if (isIsoDate(s.endDate)) patch.endDate = s.endDate;
+  return patch;
+}
+
+function flightFrom(raw: unknown, preserveId = false): FlightLeg | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Record<string, unknown>;
+  const flightNumber = clearableText(s.flightNumber, LIMITS.category) ?? "";
+  const from = clearableText(s.from, LIMITS.name) ?? "";
+  const to = clearableText(s.to, LIMITS.name) ?? "";
+  if (!flightNumber && !(from && to)) return null;
+
+  const flight: FlightLeg = {
+    id: preserveId ? (requiredText(s.id, 80) ?? newId("flight")) : newId("flight"),
+    label: requiredText(s.label, LIMITS.name) ?? "항공편",
+    airline: clearableText(s.airline, LIMITS.name) ?? "",
+    flightNumber,
+    date: clearableText(s.date, LIMITS.time) ?? "",
+    from,
+    to,
+    departTime: clearableText(s.departTime, LIMITS.time) ?? "",
+    arriveTime: clearableText(s.arriveTime, LIMITS.time) ?? "",
+  };
+  const duration = requiredText(s.duration, LIMITS.time);
+  const terminal = requiredText(s.terminal, LIMITS.name);
+  const note = requiredText(s.note, LIMITS.note);
+  if (duration) flight.duration = duration;
+  if (terminal) flight.terminal = terminal;
+  if (note) flight.note = note;
+  return flight;
+}
+
+function flightPatchFrom(raw: unknown): FlightPatch {
+  const patch: FlightPatch = {};
+  if (!raw || typeof raw !== "object") return patch;
+  const s = raw as Record<string, unknown>;
+  const label = requiredText(s.label, LIMITS.name);
+  const airline = clearableText(s.airline, LIMITS.name);
+  const flightNumber = clearableText(s.flightNumber, LIMITS.category);
+  const date = clearableText(s.date, LIMITS.time);
+  const from = clearableText(s.from, LIMITS.name);
+  const to = clearableText(s.to, LIMITS.name);
+  const departTime = clearableText(s.departTime, LIMITS.time);
+  const arriveTime = clearableText(s.arriveTime, LIMITS.time);
+  const duration = clearableText(s.duration, LIMITS.time);
+  const terminal = clearableText(s.terminal, LIMITS.name);
+  const note = clearableText(s.note, LIMITS.note);
+  if (label !== undefined) patch.label = label;
+  if (airline !== undefined) patch.airline = airline;
+  if (flightNumber !== undefined) patch.flightNumber = flightNumber;
+  if (date !== undefined) patch.date = date;
+  if (from !== undefined) patch.from = from;
+  if (to !== undefined) patch.to = to;
+  if (departTime !== undefined) patch.departTime = departTime;
+  if (arriveTime !== undefined) patch.arriveTime = arriveTime;
+  if (duration !== undefined) patch.duration = duration;
+  if (terminal !== undefined) patch.terminal = terminal;
+  if (note !== undefined) patch.note = note;
+  return patch;
+}
+
+function transportFrom(raw: unknown, preserveId = false): TransportInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Record<string, unknown>;
+  const title = requiredText(s.title, LIMITS.name);
+  if (!title) return null;
+
+  const transport: TransportInfo = {
+    id: preserveId ? (requiredText(s.id, 80) ?? newId("transport")) : newId("transport"),
+    title,
+    tags: stringList(s.tags) ?? [],
+    details: bulletList(s.details) ?? [],
+  };
+  const subtitle = requiredText(s.subtitle, LIMITS.name);
+  const badge = requiredText(s.badge, LIMITS.category);
+  const linkUrl = safeHeroUrl(s.linkUrl);
+  const linkLabel = requiredText(s.linkLabel, LIMITS.name);
+  if (subtitle) transport.subtitle = subtitle;
+  if (badge) transport.badge = badge;
+  if (linkUrl) transport.linkUrl = linkUrl;
+  if (linkLabel) transport.linkLabel = linkLabel;
+  return transport;
+}
+
+function transportPatchFrom(raw: unknown): TransportPatch {
+  const patch: TransportPatch = {};
+  if (!raw || typeof raw !== "object") return patch;
+  const s = raw as Record<string, unknown>;
+  const title = requiredText(s.title, LIMITS.name);
+  const subtitle = clearableText(s.subtitle, LIMITS.name);
+  const badge = clearableText(s.badge, LIMITS.category);
+  const tags = stringList(s.tags);
+  const details = bulletList(s.details);
+  const linkLabel = clearableText(s.linkLabel, LIMITS.name);
+  if (title !== undefined) patch.title = title;
+  if (subtitle !== undefined) patch.subtitle = subtitle;
+  if (badge !== undefined) patch.badge = badge;
+  if (tags !== undefined) patch.tags = tags;
+  if (details !== undefined) patch.details = details;
+  assignSafeUrl(
+    s.linkUrl,
+    () => {
+      patch.linkUrl = undefined;
+    },
+    (url) => {
+      patch.linkUrl = url;
+    },
+  );
+  if (linkLabel !== undefined) patch.linkLabel = linkLabel;
+  return patch;
+}
+
+function tipFrom(raw: unknown, preserveId = false): TripTip | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Record<string, unknown>;
+  const title = requiredText(s.title, LIMITS.name);
+  if (!title) return null;
+
+  const tip: TripTip = {
+    id: preserveId ? (requiredText(s.id, 80) ?? newId("tip")) : newId("tip"),
+    category: requiredText(s.category, LIMITS.category) ?? "일반",
+    title,
+    tone: tipTone(s.tone) ?? "neutral",
+    bullets: bulletList(s.bullets) ?? [],
+  };
+  const badge = requiredText(s.badge, LIMITS.category);
+  const location = requiredText(s.location, LIMITS.name);
+  const linkUrl = safeHeroUrl(s.linkUrl);
+  const linkLabel = requiredText(s.linkLabel, LIMITS.name);
+  if (badge) tip.badge = badge;
+  if (location) tip.location = location;
+  if (linkUrl) tip.linkUrl = linkUrl;
+  if (linkLabel) tip.linkLabel = linkLabel;
+  return tip;
+}
+
+function tipPatchFrom(raw: unknown): TipPatch {
+  const patch: TipPatch = {};
+  if (!raw || typeof raw !== "object") return patch;
+  const s = raw as Record<string, unknown>;
+  const category = requiredText(s.category, LIMITS.category);
+  const title = requiredText(s.title, LIMITS.name);
+  const badge = clearableText(s.badge, LIMITS.category);
+  const tone = tipTone(s.tone);
+  const bullets = bulletList(s.bullets);
+  const location = clearableText(s.location, LIMITS.name);
+  const linkLabel = clearableText(s.linkLabel, LIMITS.name);
+  if (category !== undefined) patch.category = category;
+  if (title !== undefined) patch.title = title;
+  if (badge !== undefined) patch.badge = badge;
+  if (tone !== undefined) patch.tone = tone;
+  if (bullets !== undefined) patch.bullets = bullets;
+  if (location !== undefined) patch.location = location;
+  assignSafeUrl(
+    s.linkUrl,
+    () => {
+      patch.linkUrl = undefined;
+    },
+    (url) => {
+      patch.linkUrl = url;
+    },
+  );
+  if (linkLabel !== undefined) patch.linkLabel = linkLabel;
+  return patch;
+}
+
+function checklistItemFrom(raw: unknown, preserveId = false): ChecklistItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Record<string, unknown>;
+  const text = requiredText(s.text, LIMITS.bullet);
+  if (!text) return null;
+
+  const item: ChecklistItem = {
+    id: preserveId ? (requiredText(s.id, 80) ?? newId("check")) : newId("check"),
+    category: requiredText(s.category, LIMITS.category) ?? "일반 준비물",
+    text,
+  };
+  const note = requiredText(s.note, LIMITS.note);
+  if (note) item.note = note;
+  if (bool(s.essential) === true) item.essential = true;
+  return item;
+}
+
+function checklistItemPatchFrom(raw: unknown): ChecklistItemPatch {
+  const patch: ChecklistItemPatch = {};
+  if (!raw || typeof raw !== "object") return patch;
+  const s = raw as Record<string, unknown>;
+  const category = requiredText(s.category, LIMITS.category);
+  const text = requiredText(s.text, LIMITS.bullet);
+  const note = clearableText(s.note, LIMITS.note);
+  const essential = bool(s.essential);
+  if (category !== undefined) patch.category = category;
+  if (text !== undefined) patch.text = text;
+  if (note !== undefined) patch.note = note;
+  if (essential !== undefined) patch.essential = essential;
   return patch;
 }
 
@@ -361,6 +593,150 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
         accepted = { op: "set_trip", patch };
         break;
       }
+      case "add_flight": {
+        if ((virtual.flights ?? []).length >= LIMITS.flights) {
+          dropped.push("항공편이 너무 많아 더 추가하지 못했습니다.");
+          break;
+        }
+        const flight = flightFrom(source.flight);
+        if (!flight) {
+          dropped.push("항공편 정보가 부족해 추가를 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "add_flight", flight, index: ordinal(source.index) };
+        break;
+      }
+      case "update_flight": {
+        const flightId = typeof source.flightId === "string" ? source.flightId : "";
+        if (!(virtual.flights ?? []).some((f) => f.id === flightId)) {
+          dropped.push("없는 항공편을 수정하려 해 건너뛰었습니다.");
+          break;
+        }
+        const patch = flightPatchFrom(source.patch ?? source.flight);
+        if (Object.keys(patch).length === 0) {
+          dropped.push("바꿀 내용이 없는 항공편 수정을 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "update_flight", flightId, patch };
+        break;
+      }
+      case "delete_flight": {
+        const flightId = typeof source.flightId === "string" ? source.flightId : "";
+        if (!(virtual.flights ?? []).some((f) => f.id === flightId)) {
+          dropped.push("없는 항공편을 삭제하려 해 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "delete_flight", flightId };
+        break;
+      }
+      case "add_transport": {
+        if ((virtual.transports ?? []).length >= LIMITS.transports) {
+          dropped.push("교통 정보가 너무 많아 더 추가하지 못했습니다.");
+          break;
+        }
+        const transport = transportFrom(source.transport);
+        if (!transport) {
+          dropped.push("제목 없는 교통 정보 추가를 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "add_transport", transport, index: ordinal(source.index) };
+        break;
+      }
+      case "update_transport": {
+        const transportId = typeof source.transportId === "string" ? source.transportId : "";
+        if (!(virtual.transports ?? []).some((t) => t.id === transportId)) {
+          dropped.push("없는 교통 정보를 수정하려 해 건너뛰었습니다.");
+          break;
+        }
+        const patch = transportPatchFrom(source.patch ?? source.transport);
+        if (Object.keys(patch).length === 0) {
+          dropped.push("바꿀 내용이 없는 교통 정보 수정을 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "update_transport", transportId, patch };
+        break;
+      }
+      case "delete_transport": {
+        const transportId = typeof source.transportId === "string" ? source.transportId : "";
+        if (!(virtual.transports ?? []).some((t) => t.id === transportId)) {
+          dropped.push("없는 교통 정보를 삭제하려 해 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "delete_transport", transportId };
+        break;
+      }
+      case "add_tip": {
+        if ((virtual.tips ?? []).length >= LIMITS.tips) {
+          dropped.push("여행 팁이 너무 많아 더 추가하지 못했습니다.");
+          break;
+        }
+        const tip = tipFrom(source.tip);
+        if (!tip) {
+          dropped.push("제목 없는 팁 추가를 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "add_tip", tip, index: ordinal(source.index) };
+        break;
+      }
+      case "update_tip": {
+        const tipId = typeof source.tipId === "string" ? source.tipId : "";
+        if (!(virtual.tips ?? []).some((t) => t.id === tipId)) {
+          dropped.push("없는 팁을 수정하려 해 건너뛰었습니다.");
+          break;
+        }
+        const patch = tipPatchFrom(source.patch ?? source.tip);
+        if (Object.keys(patch).length === 0) {
+          dropped.push("바꿀 내용이 없는 팁 수정을 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "update_tip", tipId, patch };
+        break;
+      }
+      case "delete_tip": {
+        const tipId = typeof source.tipId === "string" ? source.tipId : "";
+        if (!(virtual.tips ?? []).some((t) => t.id === tipId)) {
+          dropped.push("없는 팁을 삭제하려 해 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "delete_tip", tipId };
+        break;
+      }
+      case "add_checklist_item": {
+        if ((virtual.checklist ?? []).length >= LIMITS.checklist) {
+          dropped.push("체크리스트 항목이 너무 많아 더 추가하지 못했습니다.");
+          break;
+        }
+        const item = checklistItemFrom(source.item);
+        if (!item) {
+          dropped.push("내용 없는 준비물 추가를 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "add_checklist_item", item, index: ordinal(source.index) };
+        break;
+      }
+      case "update_checklist_item": {
+        const itemId = typeof source.itemId === "string" ? source.itemId : "";
+        if (!(virtual.checklist ?? []).some((i) => i.id === itemId)) {
+          dropped.push("없는 준비물을 수정하려 해 건너뛰었습니다.");
+          break;
+        }
+        const patch = checklistItemPatchFrom(source.patch ?? source.item);
+        if (Object.keys(patch).length === 0) {
+          dropped.push("바꿀 내용이 없는 준비물 수정을 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "update_checklist_item", itemId, patch };
+        break;
+      }
+      case "delete_checklist_item": {
+        const itemId = typeof source.itemId === "string" ? source.itemId : "";
+        if (!(virtual.checklist ?? []).some((i) => i.id === itemId)) {
+          dropped.push("없는 준비물을 삭제하려 해 건너뛰었습니다.");
+          break;
+        }
+        accepted = { op: "delete_checklist_item", itemId };
+        break;
+      }
       default:
         dropped.push(`알 수 없는 변경(${kind || "?"})을 건너뛰었습니다.`);
     }
@@ -372,6 +748,41 @@ export function normalizeOps(raw: unknown, trip: Trip): { ops: Op[]; dropped: st
   }
 
   return { ops, dropped };
+}
+
+function insertItem<T>(list: T[] | undefined, item: T, index: number | undefined): T[] {
+  const next = [...(list ?? [])];
+  const target = index === undefined ? next.length : Math.min(Math.max(index, 0), next.length);
+  next.splice(target, 0, item);
+  return next;
+}
+
+function updateItem<T extends { id: string }>(
+  list: T[] | undefined,
+  id: string,
+  patch: Partial<Omit<T, "id">>,
+): T[] | null {
+  const current = list ?? [];
+  if (!current.some((item) => item.id === id)) return null;
+  return current.map((item) => (item.id === id ? { ...item, ...patch } : item));
+}
+
+function deleteItem<T extends { id: string }>(list: T[] | undefined, id: string): T[] | null {
+  const current = list ?? [];
+  if (!current.some((item) => item.id === id)) return null;
+  return current.filter((item) => item.id !== id);
+}
+
+function coerceCollection<T>(
+  raw: unknown,
+  limit: number,
+  build: (entry: unknown, preserveId: boolean) => T | null,
+): T[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .slice(0, limit)
+    .map((entry) => build(entry, true))
+    .filter((item): item is T => item !== null);
 }
 
 export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
@@ -496,6 +907,82 @@ export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
         applied += 1;
         break;
       }
+      case "add_flight": {
+        working = { ...working, flights: insertItem(working.flights, op.flight, op.index) };
+        applied += 1;
+        break;
+      }
+      case "update_flight": {
+        const flights = updateItem(working.flights, op.flightId, op.patch);
+        if (!flights) break;
+        working = { ...working, flights };
+        applied += 1;
+        break;
+      }
+      case "delete_flight": {
+        const flights = deleteItem(working.flights, op.flightId);
+        if (!flights) break;
+        working = { ...working, flights };
+        applied += 1;
+        break;
+      }
+      case "add_transport": {
+        working = { ...working, transports: insertItem(working.transports, op.transport, op.index) };
+        applied += 1;
+        break;
+      }
+      case "update_transport": {
+        const transports = updateItem(working.transports, op.transportId, op.patch);
+        if (!transports) break;
+        working = { ...working, transports };
+        applied += 1;
+        break;
+      }
+      case "delete_transport": {
+        const transports = deleteItem(working.transports, op.transportId);
+        if (!transports) break;
+        working = { ...working, transports };
+        applied += 1;
+        break;
+      }
+      case "add_tip": {
+        working = { ...working, tips: insertItem(working.tips, op.tip, op.index) };
+        applied += 1;
+        break;
+      }
+      case "update_tip": {
+        const tips = updateItem(working.tips, op.tipId, op.patch);
+        if (!tips) break;
+        working = { ...working, tips };
+        applied += 1;
+        break;
+      }
+      case "delete_tip": {
+        const tips = deleteItem(working.tips, op.tipId);
+        if (!tips) break;
+        working = { ...working, tips };
+        applied += 1;
+        break;
+      }
+      case "add_checklist_item": {
+        working = { ...working, checklist: insertItem(working.checklist, op.item, op.index) };
+        applied += 1;
+        break;
+      }
+      case "update_checklist_item": {
+        const checklist = updateItem(working.checklist, op.itemId, op.patch);
+        if (!checklist) break;
+        working = { ...working, checklist };
+        applied += 1;
+        break;
+      }
+      case "delete_checklist_item": {
+        const checklist = deleteItem(working.checklist, op.itemId);
+        if (!checklist) break;
+        working = { ...working, checklist };
+        applied += 1;
+        break;
+      }
     }
   }
 
@@ -561,6 +1048,11 @@ export function coerceTrip(raw: unknown): Trip | null {
   const hotelName = requiredText(h.name, LIMITS.name) ?? "숙소";
   const now = new Date().toISOString();
 
+  const flights = coerceCollection(s.flights, LIMITS.flights, flightFrom);
+  const transports = coerceCollection(s.transports, LIMITS.transports, transportFrom);
+  const tips = coerceCollection(s.tips, LIMITS.tips, tipFrom);
+  const checklist = coerceCollection(s.checklist, LIMITS.checklist, checklistItemFrom);
+
   return {
     id: requiredText(s.id, 80) ?? newId("trip"),
     title: requiredText(s.title, LIMITS.name) ?? "새 여행",
@@ -580,6 +1072,10 @@ export function coerceTrip(raw: unknown): Trip | null {
       lng: coordinate(h.lng, 180),
     },
     days,
+    ...(flights !== undefined ? { flights } : {}),
+    ...(transports !== undefined ? { transports } : {}),
+    ...(tips !== undefined ? { tips } : {}),
+    ...(checklist !== undefined ? { checklist } : {}),
     visited: Array.isArray(s.visited) ? s.visited.filter((v): v is string => typeof v === "string") : [],
     version: typeof s.version === "number" && Number.isInteger(s.version) && s.version > 0 ? s.version : 1,
     createdAt: requiredText(s.createdAt, 40) ?? now,
