@@ -141,13 +141,15 @@ export function applyPendingClientState(
 }
 
 /** Visited writes run outside the mutation queue and do not advance the trip version. */
-export function reconcileServerSnapshot(response: Trip, previous: Trip, confirmed: Trip): Trip {
+export function reconcileServerSnapshot(
+  response: Trip,
+  confirmed: Trip,
+  visitedAckAtStart: number | undefined,
+  latestVisitedAck: number | undefined,
+): Trip {
   if (confirmed.version > response.version) return confirmed;
-  if (previous === confirmed) return response;
-  const before = previous.visited;
-  const after = confirmed.visited;
-  const unchanged = before.length === after.length && before.every((key, i) => key === after[i]);
-  return unchanged ? response : { ...response, visited: after };
+  if (visitedAckAtStart !== latestVisitedAck) return { ...response, visited: confirmed.visited };
+  return response;
 }
 
 /** Returns true when a failed optimistic travel-mode update should roll back to baseline. */
@@ -186,6 +188,7 @@ export function useTrips(initial?: InitialTripsState) {
   const serverTripsRef = useRef<Trip[]>(initial?.trips ?? []);
   const coordinatorRef = useRef<ReturnType<typeof createTripMutationCoordinator> | null>(null);
   const pendingTravelRef = useRef<Map<string, PendingTravelMode>>(new Map());
+  const visitedAcksRef = useRef(new Map<string, number>());
   const pendingStopMovesRef = useRef(new Map<string, StopMoveOp>());
   const travelSeqRef = useRef(0);
   const skipInitialFetchRef = useRef(Boolean(initial));
@@ -225,20 +228,26 @@ export function useTrips(initial?: InitialTripsState) {
     [getCoordinator],
   );
 
-  const reconcileResponse = useCallback((trip: Trip, previous: Trip | undefined) => {
+  const reconcileResponse = useCallback((trip: Trip, visitedAckAtStart: number | undefined) => {
     if (!pendingStopMovesRef.current.has(trip.id)) return trip;
     const confirmed = serverTripsRef.current.find((t) => t.id === trip.id);
-    return previous && confirmed ? reconcileServerSnapshot(trip, previous, confirmed) : trip;
+    return confirmed
+      ? reconcileServerSnapshot(trip, confirmed, visitedAckAtStart, visitedAcksRef.current.get(trip.id))
+      : trip;
   }, []);
 
-  const commitServerList = useCallback((received: Trip[], atRequestStart: Trip[]) => {
-    const previousById = new Map(atRequestStart.map((t) => [t.id, t]));
+  const commitServerList = useCallback((
+    received: Trip[],
+    atRequestStart: Trip[],
+    visitedAcksAtStart: Map<string, number>,
+  ) => {
+    const previousIds = new Set(atRequestStart.map((t) => t.id));
     const confirmedById = new Map(serverTripsRef.current.map((t) => [t.id, t]));
     const nextTrips = received.flatMap((trip) => {
-      const previous = previousById.get(trip.id);
       const confirmed = confirmedById.get(trip.id);
-      if (!confirmed) return previous ? [] : [trip];
-      return [reconcileServerSnapshot(trip, previous ?? confirmed, confirmed)];
+      if (!confirmed) return previousIds.has(trip.id) ? [] : [trip];
+      const visitedAck = visitedAcksAtStart.get(trip.id);
+      return [reconcileServerSnapshot(trip, confirmed, visitedAck, visitedAcksRef.current.get(trip.id))];
     });
     serverTripsRef.current = nextTrips;
     commitTrips(() => nextTrips.map((trip) => projectPendingState(trip)));
@@ -250,12 +259,13 @@ export function useTrips(initial?: InitialTripsState) {
 
   const refreshTrips = useCallback(async (): Promise<Trip[]> => {
     const atRequestStart = serverTripsRef.current;
+    const visitedAcksAtStart = new Map(visitedAcksRef.current);
     const res = await fetch("/api/trips", { cache: "no-store" });
     const data = await readJsonSafe<{ trips?: Trip[] }>(res);
     if (!res.ok || !Array.isArray(data?.trips)) {
       throw new Error(data?.error || "여행 목록을 불러오지 못했습니다.");
     }
-    const nextTrips = commitServerList(data.trips, atRequestStart);
+    const nextTrips = commitServerList(data.trips, atRequestStart, visitedAcksAtStart);
     setError("");
     return nextTrips;
   }, [commitServerList]);
@@ -267,6 +277,7 @@ export function useTrips(initial?: InitialTripsState) {
     }
 
     const atRequestStart = serverTripsRef.current;
+    const visitedAcksAtStart = new Map(visitedAcksRef.current);
     let cancelled = false;
     setLoading(true);
     setError("");
@@ -287,7 +298,7 @@ export function useTrips(initial?: InitialTripsState) {
         if (!tripsResult.ok || !Array.isArray(tripsResult.data?.trips)) {
           throw new Error(tripsResult.data?.error || "여행 목록을 불러오지 못했습니다.");
         }
-        commitServerList(tripsResult.data.trips, atRequestStart);
+        commitServerList(tripsResult.data.trips, atRequestStart, visitedAcksAtStart);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -387,6 +398,7 @@ export function useTrips(initial?: InitialTripsState) {
     async (tripId: string, values: TripFormValues): Promise<Trip> =>
       withBusy(() =>
         getCoordinator().enqueueMutation(tripId, async () => {
+          const visitedAckAtStart = visitedAcksRef.current.get(tripId);
           const current = serverTripsRef.current.find((t) => t.id === tripId);
           if (!current) throw new Error("여행을 찾을 수 없습니다.");
 
@@ -401,7 +413,7 @@ export function useTrips(initial?: InitialTripsState) {
           if (!res.ok) return handleApiError(res, "여행 정보를 저장하지 못했습니다.");
           const data = await readJsonSafe<{ trip?: Trip }>(res);
           if (!data?.trip) throw new Error("수정된 여행 응답이 올바르지 않습니다.");
-          const updated = reconcileResponse(data.trip, current);
+          const updated = reconcileResponse(data.trip, visitedAckAtStart);
           serverTripsRef.current = serverTripsRef.current.map((t) =>
             t.id === tripId ? updated : t,
           );
@@ -553,6 +565,7 @@ export function useTrips(initial?: InitialTripsState) {
           let is409 = false;
 
           try {
+            const visitedAckAtStart = visitedAcksRef.current.get(tripId);
             const current = serverTripsRef.current.find((t) => t.id === tripId);
             if (!current) throw new Error("여행을 찾을 수 없습니다.");
             baselineTravelMode = travelOp
@@ -587,7 +600,7 @@ export function useTrips(initial?: InitialTripsState) {
               warnings?: string[];
             }>(res);
             if (!data?.trip) throw new Error("반영된 일정 응답이 올바르지 않습니다.");
-            const updated = reconcileResponse(data.trip, current);
+            const updated = reconcileResponse(data.trip, visitedAckAtStart);
             const applied = data.applied ?? 0;
             const touchedStopIds = findTouchedStopIds(current, updated);
 
@@ -645,6 +658,7 @@ export function useTrips(initial?: InitialTripsState) {
     async (tripId: string): Promise<{ trip: Trip; label: string; touchedStopIds: string[] }> =>
       withBusy(() =>
         getCoordinator().enqueueMutation(tripId, async () => {
+          const visitedAckAtStart = visitedAcksRef.current.get(tripId);
           const current = serverTripsRef.current.find((t) => t.id === tripId);
           const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/undo`, {
             method: "POST",
@@ -659,7 +673,7 @@ export function useTrips(initial?: InitialTripsState) {
           if (!res.ok) return handleApiError(res, "되돌리기에 실패했습니다.");
           const data = await readJsonSafe<{ trip?: Trip; label?: string }>(res);
           if (!data?.trip) throw new Error("되돌리기 응답이 올바르지 않습니다.");
-          const restored = reconcileResponse(data.trip, current);
+          const restored = reconcileResponse(data.trip, visitedAckAtStart);
           const touchedStopIds = current ? findTouchedStopIds(current, restored) : [];
 
           serverTripsRef.current = serverTripsRef.current.map((t) =>
@@ -732,6 +746,8 @@ export function useTrips(initial?: InitialTripsState) {
           }
           const data = await readJsonSafe<{ trip?: Trip }>(res);
           const confirmedVisited = data?.trip?.visited ?? visitedPayload;
+          const acks = visitedAcksRef.current;
+          acks.set(tripId, (acks.get(tripId) ?? 0) + 1);
           serverTripsRef.current = mergeVisitedOnly(serverTripsRef.current, tripId, confirmedVisited);
           return confirmedVisited;
         },
