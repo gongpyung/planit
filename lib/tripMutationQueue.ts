@@ -3,6 +3,9 @@ type VisitedSyncState = {
   dirty: boolean;
   latestVisited: string[];
   lastConfirmed: string[];
+  send: (visited: string[]) => Promise<string[]>;
+  onConfirmed: (visited: string[]) => void;
+  onRollback: (visited: string[]) => void;
   activePromise: Promise<void> | null;
 };
 
@@ -51,6 +54,9 @@ export function createTripMutationCoordinator() {
         dirty: false,
         latestVisited: optimisticVisited,
         lastConfirmed: confirmedBaseline,
+        send,
+        onConfirmed,
+        onRollback,
         activePromise: null,
       };
       visitedStates.set(tripId, state);
@@ -59,6 +65,9 @@ export function createTripMutationCoordinator() {
     }
 
     state.latestVisited = optimisticVisited;
+    state.send = send;
+    state.onConfirmed = onConfirmed;
+    state.onRollback = onRollback;
     state.dirty = true;
 
     if (state.inFlight && state.activePromise) {
@@ -68,24 +77,30 @@ export function createTripMutationCoordinator() {
     const flush = async () => {
       state!.inFlight = true;
       try {
-        while (state!.dirty) {
+        while (state!.dirty && visitedStates.get(tripId) === state) {
           state!.dirty = false;
           const payload = state!.latestVisited;
-          const confirmed = await send(payload);
-          state!.lastConfirmed = confirmed;
-          if (!state!.dirty) {
-            onConfirmed(confirmed);
+          try {
+            const confirmed = await state!.send(payload);
+            state!.lastConfirmed = confirmed;
+            if (!state!.dirty && visitedStates.get(tripId) === state) {
+              state!.onConfirmed(confirmed);
+            }
+          } catch (err) {
+            if (visitedStates.get(tripId) !== state) {
+              throw err;
+            }
+            if (state!.dirty) {
+              continue;
+            }
+            state!.onRollback(state!.lastConfirmed);
+            throw err;
           }
         }
-      } catch (err) {
-        if (!state!.dirty) {
-          onRollback(state!.lastConfirmed);
-        }
-        throw err;
       } finally {
         state!.inFlight = false;
         state!.activePromise = null;
-        if (!state!.dirty) {
+        if (visitedStates.get(tripId) === state) {
           visitedStates.delete(tripId);
         }
       }

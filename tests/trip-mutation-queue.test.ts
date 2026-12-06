@@ -140,4 +140,226 @@ describe("tripMutationQueue", () => {
 
     expect(rollbacks).toEqual([["s1"]]);
   });
+
+  it("flushes and confirms trailing visited state when an earlier in-flight request fails", async () => {
+    const coord = createTripMutationCoordinator();
+    const sent: string[][] = [];
+    const confirmed: string[][] = [];
+    const rollbacks: string[][] = [];
+    const gates = [deferred<string[]>(), deferred<string[]>()];
+
+    const send = async (visited: string[]) => {
+      const idx = sent.length;
+      sent.push(visited);
+      return gates[idx].promise;
+    };
+
+    const p1 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+    const p2 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1", "s2"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+
+    await Promise.resolve();
+    expect(sent).toEqual([["s1"]]);
+
+    gates[0].reject(new Error("transient failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent).toEqual([["s1"], ["s1", "s2"]]);
+    expect(rollbacks).toEqual([]);
+    expect(confirmed).toEqual([]);
+
+    gates[1].resolve(["s1", "s2"]);
+    await Promise.all([p1, p2]);
+    expect(confirmed).toEqual([["s1", "s2"]]);
+    expect(rollbacks).toEqual([]);
+  });
+
+  it("rolls back to the updated confirmed baseline when a trailing request fails after an earlier request succeeded", async () => {
+    const coord = createTripMutationCoordinator();
+    const sent: string[][] = [];
+    const confirmed: string[][] = [];
+    const rollbacks: string[][] = [];
+    const gates = [deferred<string[]>(), deferred<string[]>()];
+
+    const send = async (visited: string[]) => {
+      const idx = sent.length;
+      sent.push(visited);
+      return gates[idx].promise;
+    };
+
+    const p1 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+    const p2 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1", "s2"],
+      confirmedBaseline: [],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+
+    await Promise.resolve();
+    expect(sent).toEqual([["s1"]]);
+
+    gates[0].resolve(["s1"]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent).toEqual([["s1"], ["s1", "s2"]]);
+
+    gates[1].reject(new Error("trailing failure"));
+    await expect(Promise.all([p1, p2])).rejects.toThrow("trailing failure");
+    expect(confirmed).toEqual([]);
+    expect(rollbacks).toEqual([["s1"]]);
+  });
+
+  it("rolls back to confirmedBaseline when all coalesced requests fail and leaves state clean for subsequent syncs", async () => {
+    const coord = createTripMutationCoordinator();
+    const sent: string[][] = [];
+    const confirmed: string[][] = [];
+    const rollbacks: string[][] = [];
+    const gates = [deferred<string[]>(), deferred<string[]>(), deferred<string[]>()];
+
+    const send = async (visited: string[]) => {
+      const idx = sent.length;
+      sent.push(visited);
+      return gates[idx].promise;
+    };
+
+    const p1 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1"],
+      confirmedBaseline: ["s0"],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+    const p2 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1", "s2"],
+      confirmedBaseline: ["s0"],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+
+    await Promise.resolve();
+    expect(sent).toEqual([["s1"]]);
+
+    gates[0].reject(new Error("err 1"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent).toEqual([["s1"], ["s1", "s2"]]);
+
+    gates[1].reject(new Error("err 2"));
+    await expect(Promise.all([p1, p2])).rejects.toThrow("err 2");
+    expect(rollbacks).toEqual([["s0"]]);
+    expect(confirmed).toEqual([]);
+
+    const p3 = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s0", "s3"],
+      confirmedBaseline: ["s0"],
+      send,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+    gates[2].resolve(["s0", "s3"]);
+    await p3;
+
+    expect(sent).toEqual([["s1"], ["s1", "s2"], ["s0", "s3"]]);
+    expect(confirmed).toEqual([["s0", "s3"]]);
+    expect(rollbacks).toEqual([["s0"]]);
+  });
+
+  it("clears per-trip or all state on reset and ignores stale in-flight visited callbacks after reset", async () => {
+    const coord = createTripMutationCoordinator();
+    const d1 = deferred<void>();
+    const d2 = deferred<void>();
+    const order: string[] = [];
+
+    const p1 = coord.enqueueMutation("trip-a", async () => {
+      order.push("a1:start");
+      await d1.promise;
+      order.push("a1:end");
+    });
+
+    coord.reset("trip-a");
+    const p2 = coord.enqueueMutation("trip-a", async () => {
+      order.push("a2:start");
+      await d2.promise;
+      order.push("a2:end");
+    });
+
+    await Promise.resolve();
+    expect(order).toEqual(["a1:start", "a2:start"]);
+    d1.resolve();
+    d2.resolve();
+    await Promise.all([p1, p2]);
+
+    const staleGate = deferred<string[]>();
+    const freshGate = deferred<string[]>();
+    const confirmed: string[][] = [];
+    const rollbacks: string[][] = [];
+
+    const pStale = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s1"],
+      confirmedBaseline: [],
+      send: () => staleGate.promise,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+
+    coord.reset("trip-a");
+
+    const pFresh = coord.syncVisited({
+      tripId: "trip-a",
+      optimisticVisited: ["s2"],
+      confirmedBaseline: [],
+      send: () => freshGate.promise,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+
+    staleGate.resolve(["s1"]);
+    await pStale;
+    expect(confirmed).toEqual([]);
+
+    freshGate.resolve(["s2"]);
+    await pFresh;
+    expect(confirmed).toEqual([["s2"]]);
+
+    const gateB = deferred<string[]>();
+    const pB = coord.syncVisited({
+      tripId: "trip-b",
+      optimisticVisited: ["b1"],
+      confirmedBaseline: [],
+      send: () => gateB.promise,
+      onConfirmed: (v) => confirmed.push(v),
+      onRollback: (v) => rollbacks.push(v),
+    });
+    coord.reset();
+    gateB.reject(new Error("stale b failure"));
+    await expect(pB).rejects.toThrow("stale b failure");
+    expect(rollbacks).toEqual([]);
+  });
 });
