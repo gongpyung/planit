@@ -645,6 +645,10 @@
   color: var(--ink);
 }
 
+.tips-filter__chip:focus-visible {
+  outline-offset: -3px;
+}
+
 .tips-filter__chip.is-active {
   border-color: var(--accent);
   background: var(--accent-soft);

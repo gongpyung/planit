@@ -179,13 +179,13 @@ All v3 companion stylesheets (`app/styles/tabs.css` and extensions in `responsiv
   - Omitted on past or undated trips (`null`) and hidden in `@media print`.
 - **Trip Tabs Bar (`.trip-tabs`, `.trip-tabs__inner`, `.trip-tab`, `.trip-tab__meta`):**
   - Full-width `--surface` bar directly beneath `.trip-header` with a `1px solid var(--line)` bottom divider and `min-height: 48px`.
-  - `.trip-tabs__inner` aligns to `min(1440px, 100%)` with `24px` horizontal padding (`16px` and horizontal scrolling on `≤720px`).
+  - `.trip-tabs__inner` aligns to `min(1440px, 100%)` with `32px` (`var(--space-6)`) horizontal padding (`16px` and horizontal scrolling on `≤720px`).
   - 4 tabs (`role="tablist"`, `role="tab"`, `aria-selected`, roving `tabIndex`, Left/Right/Home/End keyboard navigation): `요약` (`summary`), `일정` (`itinerary`), `팁` (`tips`), `체크리스트` (`checklist`).
   - Each `.trip-tab` (`min-height: 48px`, `16px` inline SVG icon, `0.94rem` `font-weight: 800`, inset focus ring so horizontal overflow never clips focus) highlights `.is-active` with a `2px` bottom `--accent` border and `--accent-ink` text.
   - `체크리스트` displays a compact `.trip-tab__meta` (`done/total`) pill when `total > 0` (`--surface-muted` / `--muted` inactive; `--accent-soft` / `--accent-ink` active).
   - Hidden in `@media print`. `PageSkeleton` includes a matching `.trip-tabs` skeleton strip (`.trip-tabs__skeleton` + `.skeleton--tab` pills) between `.trip-header` and `.planner`.
 - **Companion Tab Stage (`.tab-stage`):**
-  - Centered single-column workspace (`width: min(1120px, 100%)`, `margin: 0 auto`, `padding: 32px 24px 48px` desktop; `16px 16px calc(88px + env(safe-area-inset-bottom))` at `≤720px`) used by `요약`, `팁`, and `체크리스트` without the desktop map panel. `일정` keeps the existing 3-column `.planner` layout.
+  - Centered single-column workspace (`width: min(1120px, 100%)`, `margin: 0 auto`, `padding: 32px 32px 48px` (`var(--space-6)` horizontal) desktop; `16px 16px calc(88px + env(safe-area-inset-bottom))` at `≤720px`) used by `요약`, `팁`, and `체크리스트` without the desktop map panel. `일정` keeps the existing 3-column `.planner` layout.
   - Shared helpers: `.tab-section` (`gap: 16px`), `.tab-empty` (dashed `--line` border on `--surface-soft`), and `.card-edit-btn` (`min-width: 44px`, `min-height: 44px` circular/pill ghost edit trigger, hidden in `@media print`).
 - **Summary View Cards (`.flight-grid`, `.flight-card`, `.flight-route`, `.hotel-summary-card`, `.transport-list`, `.transport-card`, `.tab-quick-links`):**
   - **Flights:** 2-column `.flight-grid` on desktop (single column at `≤720px`). Each flat `--surface` `.flight-card` (`1px solid var(--line)`, `8px` radius) holds a header (accent label pill, airline/flight number, date, edit trigger), a `.flight-route` strip (`--surface-soft` background with departure/arrival times in `tabular-nums`, airport names, and centered duration/plane arrow), terminal pill, and note.
