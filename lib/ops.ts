@@ -78,18 +78,11 @@ function tipTone(value: unknown): TipTone | undefined {
   return TIP_TONES.find((t) => t === value);
 }
 
-function assignSafeUrl(
-  raw: unknown,
-  onClear: () => void,
-  onSet: (url: string) => void,
-): void {
-  if (typeof raw !== "string") return;
-  if (raw.trim() === "") {
-    onClear();
-    return;
-  }
+function safeUrlPatch(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  if (raw.trim() === "") return "";
   const safe = safeHeroUrl(raw);
-  if (safe) onSet(safe);
+  return safe || undefined;
 }
 
 function bool(value: unknown): boolean | undefined {
@@ -312,20 +305,13 @@ function transportPatchFrom(raw: unknown): TransportPatch {
   const tags = stringList(s.tags);
   const details = bulletList(s.details);
   const linkLabel = clearableText(s.linkLabel, LIMITS.name);
+  const linkUrl = safeUrlPatch(s.linkUrl);
   if (title !== undefined) patch.title = title;
   if (subtitle !== undefined) patch.subtitle = subtitle;
   if (badge !== undefined) patch.badge = badge;
   if (tags !== undefined) patch.tags = tags;
   if (details !== undefined) patch.details = details;
-  assignSafeUrl(
-    s.linkUrl,
-    () => {
-      patch.linkUrl = undefined;
-    },
-    (url) => {
-      patch.linkUrl = url;
-    },
-  );
+  if (linkUrl !== undefined) patch.linkUrl = linkUrl;
   if (linkLabel !== undefined) patch.linkLabel = linkLabel;
   return patch;
 }
@@ -365,21 +351,14 @@ function tipPatchFrom(raw: unknown): TipPatch {
   const bullets = bulletList(s.bullets);
   const location = clearableText(s.location, LIMITS.name);
   const linkLabel = clearableText(s.linkLabel, LIMITS.name);
+  const linkUrl = safeUrlPatch(s.linkUrl);
   if (category !== undefined) patch.category = category;
   if (title !== undefined) patch.title = title;
   if (badge !== undefined) patch.badge = badge;
   if (tone !== undefined) patch.tone = tone;
   if (bullets !== undefined) patch.bullets = bullets;
   if (location !== undefined) patch.location = location;
-  assignSafeUrl(
-    s.linkUrl,
-    () => {
-      patch.linkUrl = undefined;
-    },
-    (url) => {
-      patch.linkUrl = url;
-    },
-  );
+  if (linkUrl !== undefined) patch.linkUrl = linkUrl;
   if (linkLabel !== undefined) patch.linkLabel = linkLabel;
   return patch;
 }
@@ -761,10 +740,22 @@ function updateItem<T extends { id: string }>(
   list: T[] | undefined,
   id: string,
   patch: Partial<Omit<T, "id">>,
+  normalize?: (item: T) => T,
 ): T[] | null {
   const current = list ?? [];
   if (!current.some((item) => item.id === id)) return null;
-  return current.map((item) => (item.id === id ? { ...item, ...patch } : item));
+  return current.map((item) => {
+    if (item.id !== id) return item;
+    const merged = { ...item, ...patch };
+    return normalize ? normalize(merged) : merged;
+  });
+}
+
+function omitEmptyLinkUrl<T extends { linkUrl?: string }>(item: T): T {
+  if (item.linkUrl !== "") return item;
+  const next = { ...item };
+  delete next.linkUrl;
+  return next;
 }
 
 function deleteItem<T extends { id: string }>(list: T[] | undefined, id: string): T[] | null {
@@ -932,7 +923,7 @@ export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
         break;
       }
       case "update_transport": {
-        const transports = updateItem(working.transports, op.transportId, op.patch);
+        const transports = updateItem(working.transports, op.transportId, op.patch, omitEmptyLinkUrl);
         if (!transports) break;
         working = { ...working, transports };
         applied += 1;
@@ -951,7 +942,7 @@ export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
         break;
       }
       case "update_tip": {
-        const tips = updateItem(working.tips, op.tipId, op.patch);
+        const tips = updateItem(working.tips, op.tipId, op.patch, omitEmptyLinkUrl);
         if (!tips) break;
         working = { ...working, tips };
         applied += 1;

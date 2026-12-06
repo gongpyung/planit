@@ -247,7 +247,10 @@ describe("ops engine", () => {
           op: "add_transport",
           transport: { title: "버스", details: ["1시간"], linkUrl: "https://example.com/bus" },
         },
-        { op: "add_tip", tip: { title: "팁1", bullets: ["내용"] } },
+        {
+          op: "add_tip",
+          tip: { title: "팁1", bullets: ["내용"], linkUrl: "https://example.com/tip" },
+        },
         { op: "add_checklist_item", item: { text: "우산" } },
       ],
       baseTrip,
@@ -260,14 +263,17 @@ describe("ops engine", () => {
     const { ops: clearOps, dropped: clearDropped } = normalizeOps(
       [
         { op: "update_transport", transportId, patch: { linkUrl: "" } },
+        { op: "update_tip", tipId, patch: { linkUrl: "   " } },
         { op: "update_transport", transportId, patch: { linkUrl: "javascript:alert(1)" } },
       ],
       added,
     );
-    expect(clearOps).toHaveLength(1);
+    expect(clearOps).toHaveLength(2);
     expect(clearDropped).toHaveLength(1);
-    const cleared = applyOps(added, clearOps).trip;
+    const serializedOps = JSON.parse(JSON.stringify(clearOps));
+    const cleared = applyOps(added, serializedOps).trip;
     expect(cleared.transports?.[0].linkUrl).toBeUndefined();
+    expect(cleared.tips?.[0].linkUrl).toBeUndefined();
 
     const { ops: delOps, dropped: delDropped } = normalizeOps(
       [
