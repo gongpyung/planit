@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ConflictError, NotFoundError, ReadOnlyTripError } from "@/lib/db/trips";
+import { ConflictError, NotFoundError, ReadOnlyTripError, ValidationError } from "@/lib/db/trips";
 import { SEED_TRIPS } from "@/lib/seed";
 
 const { mockIsEditorRequest, mockTripsRepo, mockChatRepo } = vi.hoisted(() => ({
@@ -124,7 +124,7 @@ describe("Mode 1 API auth guards and validation", () => {
     mockTripsRepo.deleteTrip.mockRejectedValueOnce(new ConflictError("last trip"));
     expect((await deleteTrip(makeJsonReq("DELETE", "{}"), ctx)).status).toBe(409);
 
-    mockTripsRepo.getTrip.mockResolvedValueOnce(null);
+    mockTripsRepo.applyTripOps.mockRejectedValueOnce(new NotFoundError("여행을 찾을 수 없습니다."));
     expect(
       (
         await applyPatch(
@@ -137,22 +137,13 @@ describe("Mode 1 API auth guards and validation", () => {
       ).status,
     ).toBe(404);
 
-    mockTripsRepo.getTrip.mockResolvedValueOnce({ ...sampleTrip, version: 3, days: [] });
-    expect(
-      (
-        await applyPatch(
-          makeJsonReq(
-            "POST",
-            JSON.stringify({
-              expectedVersion: 1,
-              ops: [{ op: "delete_stop", dayId: "deleted-day", stopId: "deleted-stop" }],
-            }),
-          ),
-          ctx,
-        )
-      ).status,
-    ).toBe(409);
-    expect(mockTripsRepo.applyTripOps).not.toHaveBeenCalled();
+    mockTripsRepo.applyTripOps.mockRejectedValueOnce(new ValidationError("적용할 변경이 없습니다."));
+    const emptyOpsRes = await applyPatch(
+      makeJsonReq("POST", JSON.stringify({ expectedVersion: 1, ops: [] })),
+      ctx,
+    );
+    expect(emptyOpsRes.status).toBe(400);
+    expect(await emptyOpsRes.json()).toEqual({ error: "적용할 변경이 없습니다." });
 
     expect(
       (
@@ -169,7 +160,6 @@ describe("Mode 1 API auth guards and validation", () => {
       ).status,
     ).toBe(400);
 
-    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
     mockTripsRepo.applyTripOps.mockRejectedValueOnce(new ConflictError());
     expect(
       (
@@ -185,6 +175,7 @@ describe("Mode 1 API auth guards and validation", () => {
         )
       ).status,
     ).toBe(409);
+    expect(mockTripsRepo.getTrip).not.toHaveBeenCalled();
 
     mockTripsRepo.undoTrip.mockRejectedValueOnce(new ConflictError());
     expect((await undoTrip(makeJsonReq("POST", "{}"), ctx)).status).toBe(409);
@@ -222,7 +213,6 @@ describe("Mode 1 API auth guards and validation", () => {
     );
     expect(createRes.status).toBe(201);
 
-    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
     mockTripsRepo.applyTripOps.mockResolvedValueOnce({ trip: sampleTrip, applied: 1, warnings: [] });
     const applyRes = await applyPatch(
       makeJsonReq(
@@ -236,6 +226,13 @@ describe("Mode 1 API auth guards and validation", () => {
       ctx,
     );
     expect(applyRes.status).toBe(200);
+    expect(mockTripsRepo.getTrip).not.toHaveBeenCalled();
+    expect(mockTripsRepo.applyTripOps).toHaveBeenCalledWith(
+      "trip-sapporo",
+      sampleTrip.version,
+      [{ op: "set_theme", theme: "airbnb" }],
+      "일정 변경",
+    );
     expect(mockChatRepo.updateProposalStatus).toHaveBeenCalledWith("trip-sapporo", "msg-1", "applied");
 
     mockTripsRepo.listShareLinks.mockResolvedValueOnce([]);
@@ -267,7 +264,6 @@ describe("Mode 1 API auth guards and validation", () => {
 
     mockIsEditorRequest.mockResolvedValue(true);
     const sampleTrip = structuredClone(SEED_TRIPS[0]);
-    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
     mockTripsRepo.applyTripOps.mockResolvedValueOnce({ trip: sampleTrip, applied: 1, warnings: [] });
     mockChatRepo.updateProposalStatus.mockRejectedValueOnce(new Error("chat update failed"));
 
@@ -309,7 +305,7 @@ describe("Mode 1 API auth guards and validation", () => {
     mockTripsRepo.undoTrip.mockRejectedValueOnce(new ReadOnlyTripError());
     expect((await undoTrip(makeJsonReq("POST", "{}"), sydneyCtx)).status).toBe(403);
 
-    mockTripsRepo.getTrip.mockResolvedValueOnce(pastTrip);
+    mockTripsRepo.applyTripOps.mockRejectedValueOnce(new ReadOnlyTripError());
     const applyRes = await applyPatch(
       makeJsonReq(
         "POST",
@@ -321,6 +317,6 @@ describe("Mode 1 API auth guards and validation", () => {
       sydneyCtx,
     );
     expect(applyRes.status).toBe(403);
-    expect(mockTripsRepo.applyTripOps).not.toHaveBeenCalled();
+    expect(mockTripsRepo.getTrip).not.toHaveBeenCalled();
   });
 });
