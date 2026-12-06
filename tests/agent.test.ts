@@ -8,7 +8,7 @@ const { mockIsEditorRequest, mockTripsRepo, mockChatRepo, mockRunAgentTurn } = v
   },
   mockChatRepo: {
     listMessages: vi.fn(),
-    appendMessage: vi.fn(),
+    appendTurn: vi.fn(),
   },
   mockRunAgentTurn: vi.fn(),
 }));
@@ -17,7 +17,8 @@ vi.mock("@/lib/auth", () => ({
   isEditorRequest: mockIsEditorRequest,
 }));
 
-vi.mock("@/lib/db/trips", () => ({
+vi.mock("@/lib/db/trips", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db/trips")>()),
   defaultTripsRepo: () => mockTripsRepo,
 }));
 
@@ -84,12 +85,14 @@ function fakeStream(chunks: any[]) {
   })();
 }
 
-function makeChatReq(rawBody: string) {
-  return new Request("http://localhost/api/chat", {
+function makeChatReq(body: string | ReadableStream<Uint8Array>) {
+  const init: RequestInit & { duplex: "half" } = {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: rawBody,
-  });
+    body,
+    duplex: "half",
+  };
+  return new Request("http://localhost/api/chat", init);
 }
 
 describe("Gemini 4 Hydrogen agent loop", () => {
@@ -1013,11 +1016,51 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     expect(res.status).toBe(401);
   });
 
-  it("returns 413 when body exceeds 64KB", async () => {
+  it("returns 413 and cancels reading when the streamed UTF-8 body exceeds 64KB", async () => {
     mockIsEditorRequest.mockResolvedValue(true);
-    const oversized = JSON.stringify({ tripId: "trip-sapporo", message: "a".repeat(65 * 1024) });
-    const res = await POST(makeChatReq(oversized));
+    const encode = new TextEncoder();
+    const chunks = [
+      encode.encode('{"tripId":"trip-sapporo","message":"'),
+      encode.encode("한".repeat(22 * 1024)),
+      encode.encode('"}'),
+    ];
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = chunks.shift();
+        if (chunk) controller.enqueue(chunk);
+        else controller.close();
+      },
+      cancel,
+    }, { highWaterMark: 0 });
+
+    const res = await POST(makeChatReq(stream));
     expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "요청 크기가 64KB 제한을 초과했습니다." });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(chunks).toHaveLength(1);
+  });
+
+  it("accepts exactly 64KB and decodes UTF-8 characters split between chunks", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockTripsRepo.getTrip.mockResolvedValueOnce(null);
+
+    const encode = new TextEncoder();
+    const json = encode.encode('{"tripId":"한","message":"추천해줘"}');
+    const split = encode.encode('{"tripId":"').length + 1;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(json.subarray(0, split));
+        controller.enqueue(json.subarray(split));
+        controller.enqueue(new Uint8Array(64 * 1024 - json.length).fill(32));
+        controller.close();
+      },
+    });
+
+    const res = await POST(makeChatReq(stream));
+    expect(res.status).toBe(404);
+    expect(mockTripsRepo.getTrip).toHaveBeenCalledWith("한");
   });
 
   it("returns 400 on null, array, primitive, or invalid JSON body", async () => {
@@ -1052,12 +1095,24 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     expect(res.status).toBe(404);
   });
 
-  it("streams SSE events and appends user and assistant messages on success", async () => {
+  it("returns a generic 500 before streaming if history cannot be loaded", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockChatRepo.listMessages.mockRejectedValueOnce(new Error("database unavailable"));
+
+    const res = await POST(makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "추천해줘" })));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "대화 준비 중 오류가 발생했습니다." });
+    expect(mockRunAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it("streams SSE events and appends both messages in one turn on success", async () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
     mockChatRepo.listMessages.mockResolvedValueOnce([]);
-    mockChatRepo.appendMessage.mockResolvedValue(undefined);
+    mockChatRepo.appendTurn.mockResolvedValue(undefined);
     mockRunAgentTurn.mockImplementationOnce(async ({ emit }) => {
       emit("delta", { text: "삿포로 일정을 확인했어요." });
       return {
@@ -1077,16 +1132,19 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     const text = await res.text();
     expect(text).toContain('event: delta\ndata: {"text":"삿포로 일정을 확인했어요."}');
     expect(text).toContain('event: done\ndata: {"messageId":"msg-assistant-1"');
-    expect(mockChatRepo.appendMessage).toHaveBeenCalledTimes(2);
-    expect(mockChatRepo.appendMessage.mock.calls[0][1]).toMatchObject({ role: "user", content: "추천해줘" });
-    expect(mockChatRepo.appendMessage.mock.calls[1][1]).toMatchObject({
-      id: "msg-assistant-1",
-      role: "assistant",
-      content: "삿포로 일정을 확인했어요.",
-    });
+    expect(mockChatRepo.appendTurn).toHaveBeenCalledTimes(1);
+    expect(mockChatRepo.appendTurn).toHaveBeenCalledWith(
+      "trip-sapporo",
+      expect.objectContaining({ role: "user", content: "추천해줘" }),
+      expect.objectContaining({
+        id: "msg-assistant-1",
+        role: "assistant",
+        content: "삿포로 일정을 확인했어요.",
+      }),
+    );
   });
 
-  it("emits SSE error event and skips appendMessage when runAgentTurn throws", async () => {
+  it("emits SSE error event and skips appendTurn when runAgentTurn throws", async () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
@@ -1099,10 +1157,10 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     const text = await res.text();
     expect(text).toContain('event: error\ndata: {"message":"Gemini upstream failed"}');
     expect(text).not.toContain("event: done");
-    expect(mockChatRepo.appendMessage).not.toHaveBeenCalled();
+    expect(mockChatRepo.appendTurn).not.toHaveBeenCalled();
   });
 
-  it("aborts runAgentTurn and skips appendMessage when the SSE stream is cancelled", async () => {
+  it("aborts runAgentTurn and skips appendTurn when the SSE stream is cancelled", async () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
@@ -1144,7 +1202,7 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(receivedSignal?.aborted).toBe(true);
-    expect(mockChatRepo.appendMessage).not.toHaveBeenCalled();
+    expect(mockChatRepo.appendTurn).not.toHaveBeenCalled();
   });
 
   it("passes stored history and the new user message separately to runAgentTurn", async () => {
@@ -1152,7 +1210,7 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
     mockChatRepo.listMessages.mockResolvedValueOnce(history);
-    mockChatRepo.appendMessage.mockResolvedValue(undefined);
+    mockChatRepo.appendTurn.mockResolvedValue(undefined);
     mockRunAgentTurn.mockResolvedValueOnce({
       messageId: "msg-a2",
       content: "스프카레 맛집을 찾았어요.",
@@ -1168,6 +1226,7 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     expect(res.status).toBe(200);
     await res.text();
 
+    expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", 12);
     expect(mockRunAgentTurn).toHaveBeenCalledTimes(1);
     expect(mockRunAgentTurn.mock.calls[0][0]).toMatchObject({ history, userMessage: "스프카레" });
   });
@@ -1176,7 +1235,7 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockChatRepo.listMessages.mockResolvedValue([]);
-    mockChatRepo.appendMessage.mockResolvedValue(undefined);
+    mockChatRepo.appendTurn.mockResolvedValue(undefined);
     mockRunAgentTurn.mockResolvedValue({
       messageId: "msg-ro",
       content: "질문 답변입니다.",
