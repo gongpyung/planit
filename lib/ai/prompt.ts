@@ -2,12 +2,6 @@ import { todayKstIso } from "../format";
 import { OP_LIMITS } from "../ops";
 import { THEME_IDS, type Trip } from "../types";
 
-export function isSapporoTrip(trip: Pick<Trip, "id" | "title" | "destination">): boolean {
-  if (trip.id === "trip-sapporo") return true;
-  const text = `${trip.title} ${trip.destination}`.toLowerCase();
-  return text.includes("삿포로") || text.includes("sapporo");
-}
-
 export function compactTrip(trip: Trip) {
   return {
     title: trip.title.slice(0, 120),
@@ -125,14 +119,9 @@ export function buildSystemPrompt(
     );
   }
 
-  if (isSapporoTrip(trip)) {
-    rules.push(
-      [
-        "Pregnancy safety (companion/wife is pregnant): apply by default to all food and activity suggestions.",
-        "  - Food: exclude raw food (sashimi, sushi, kaisendon, raw oysters, raw egg, yukhoe, etc.), undercooked meat, alcohol/bar/izakaya-centric picks, unpasteurized cheese, and high-caffeine focus; prefer fully cooked dishes and decaf/non-alcoholic options.",
-        "  - Activities/pacing: avoid onsen/public baths/saunas, strenuous activities, long walks, excessive stairs, and snowy/icy treks; prefer indoor rest spaces and relaxed pacing.",
-      ].join("\n"),
-    );
+  for (const constraint of trip.aiConstraints ?? []) {
+    const clean = constraint.trim();
+    if (clean) rules.push(clean);
   }
 
   rules.push(

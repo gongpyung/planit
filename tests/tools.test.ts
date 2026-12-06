@@ -1,6 +1,6 @@
 import type { ToolListUnion } from "@google/genai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildSystemPrompt, compactTrip, isSapporoTrip } from "@/lib/ai/prompt";
+import { buildSystemPrompt, compactTrip } from "@/lib/ai/prompt";
 import { buildGeminiTools, lookupPlace, searchNaver } from "@/lib/ai/tools";
 import type { Trip } from "@/lib/types";
 
@@ -272,6 +272,13 @@ describe("AI research tools", () => {
       id: "trip-sapporo",
       title: "🇯🇵 삿포로",
       destination: "삿포로, 홋카이도",
+      aiConstraints: [
+        [
+          "Pregnancy safety (companion/wife is pregnant): apply by default to all food and activity suggestions.",
+          "  - Food: exclude raw food (sashimi, sushi, kaisendon, raw oysters, raw egg, yukhoe, etc.), undercooked meat, alcohol/bar/izakaya-centric picks, unpasteurized cheese, and high-caffeine focus; prefer fully cooked dishes and decaf/non-alcoholic options.",
+          "  - Activities/pacing: avoid onsen/public baths/saunas, strenuous activities, long walks, excessive stairs, and snowy/icy treks; prefer indoor rest spaces and relaxed pacing.",
+        ].join("\n"),
+      ],
       days: [
         {
           id: "day-0",
@@ -305,9 +312,25 @@ describe("AI research tools", () => {
     });
     expect(compactedSapporo.days[0].stops[0].tags).toBeUndefined();
 
-    expect(isSapporoTrip(sapporoTripSample)).toBe(true);
-    expect(isSapporoTrip({ id: "copy-1", title: "Sapporo Clone", destination: "Hokkaido" })).toBe(true);
-    expect(isSapporoTrip(sampleTrip)).toBe(false);
+    const promptSapporoClone = buildSystemPrompt(
+      { ...sampleTrip, id: "copy-1", title: "Sapporo Clone", destination: "Hokkaido" },
+      { naver: false, places: false },
+      new Date("2026-11-29T00:00:00Z"),
+    );
+    expect(promptSapporoClone).not.toContain("Pregnancy safety");
+
+    const promptCustomConstraints = buildSystemPrompt(
+      {
+        ...sampleTrip,
+        id: "trip-custom",
+        title: "도쿄",
+        destination: "Tokyo",
+        aiConstraints: ["Nut allergy: avoid peanuts", "   "],
+      },
+      { naver: false, places: false },
+      new Date("2026-11-29T00:00:00Z"),
+    );
+    expect(promptCustomConstraints).toContain("Nut allergy: avoid peanuts");
 
     const promptEnabled = buildSystemPrompt(
       sapporoTripSample,

@@ -49,6 +49,8 @@ export const OP_LIMITS = {
   checklist: 120,
   bullets: 12,
   bullet: 240,
+  aiConstraints: 10,
+  aiConstraintChars: 600,
 } as const;
 
 const LIMITS = OP_LIMITS;
@@ -1049,6 +1051,11 @@ export function coerceTrip(raw: unknown): Trip | null {
   const transports = coerceCollection(s.transports, LIMITS.transports, transportFrom);
   const tips = coerceCollection(s.tips, LIMITS.tips, tipFrom);
   const checklist = coerceCollection(s.checklist, LIMITS.checklist, checklistItemFrom);
+  const aiConstraints = stringList(
+    s.aiConstraints,
+    OP_LIMITS.aiConstraints,
+    OP_LIMITS.aiConstraintChars,
+  );
 
   return {
     id: requiredText(s.id, 80) ?? newId("trip"),
@@ -1073,6 +1080,7 @@ export function coerceTrip(raw: unknown): Trip | null {
     ...(transports !== undefined ? { transports } : {}),
     ...(tips !== undefined ? { tips } : {}),
     ...(checklist !== undefined ? { checklist } : {}),
+    ...(aiConstraints !== undefined ? { aiConstraints } : {}),
     visited: Array.isArray(s.visited) ? s.visited.filter((v): v is string => typeof v === "string") : [],
     version: typeof s.version === "number" && Number.isInteger(s.version) && s.version > 0 ? s.version : 1,
     createdAt: requiredText(s.createdAt, 40) ?? now,

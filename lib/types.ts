@@ -110,6 +110,7 @@ export type TripData = {
   transports?: TransportInfo[];
   tips?: TripTip[];
   checklist?: ChecklistItem[];
+  aiConstraints?: string[];
 };
 
 export type Trip = TripData & {
