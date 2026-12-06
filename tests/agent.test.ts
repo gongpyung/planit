@@ -666,11 +666,12 @@ describe("Gemini 4 Hydrogen agent loop", () => {
       ]);
     });
 
+    const events: Array<{ event: string; data: any }> = [];
     const result = await runAgentTurn({
       apiKey: "test-key",
       trip: sampleTrip,
       turns: [{ role: "user", content: "맛집 찾아줘" }],
-      emit: () => {},
+      emit: (event, data) => events.push({ event, data }),
       client: { models: { generateContentStream } },
       timeoutMs: 15_000,
       researchBudgetMs: 5_000,
@@ -680,6 +681,11 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(capturedRequests[2].config.tools).toBeUndefined();
     expect(result.content).toBe("수집된 후기를 바탕으로 정리한 추천 결과입니다.");
     expect(result.warnings).toContain("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
+    expect(events.some((e) => e.event === "warnings")).toBe(true);
+    expect(
+      events.filter((e) => e.event === "step" && e.data.tool === "analyze" && e.data.status === "done")
+        .length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   it("runs a tool-free final synthesis turn when MAX_STEPS is exhausted without text", async () => {
@@ -992,7 +998,7 @@ describe("POST /api/chat route guards and SSE streaming", () => {
 
     const text = await res.text();
     expect(text).toContain('event: delta\ndata: {"text":"삿포로 일정을 확인했어요."}');
-    expect(text).toContain('event: done\ndata: {"messageId":"msg-assistant-1"}');
+    expect(text).toContain('event: done\ndata: {"messageId":"msg-assistant-1"');
     expect(mockChatRepo.appendMessage).toHaveBeenCalledTimes(2);
     expect(mockChatRepo.appendMessage.mock.calls[0][1]).toMatchObject({ role: "user", content: "추천해줘" });
     expect(mockChatRepo.appendMessage.mock.calls[1][1]).toMatchObject({

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runAgentTurn } from "@/lib/ai/agent";
+import { encodeSseEvent, type AgentEmitter } from "@/lib/ai/protocol";
 import { requireEditor } from "@/lib/api";
 import { defaultChatRepo } from "@/lib/db/chat";
 import { defaultTripsRepo } from "@/lib/db/trips";
@@ -80,10 +81,10 @@ export async function POST(request: Request) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      const emit = (event: string, data: unknown) => {
+      const emit: AgentEmitter = (event, data) => {
         if (closed || abortController.signal.aborted) return;
         try {
-          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          controller.enqueue(encoder.encode(encodeSseEvent(event, data)));
         } catch {
           closed = true;
         }
@@ -118,7 +119,12 @@ export async function POST(request: Request) {
           warnings: result.warnings,
           createdAt: new Date().toISOString(),
         });
-        emit("done", { messageId: result.messageId });
+        emit("done", {
+          messageId: result.messageId,
+          content: result.content,
+          steps: result.steps,
+          warnings: result.warnings,
+        });
       } catch (err) {
         if (!closed && !abortController.signal.aborted) {
           emit("error", {

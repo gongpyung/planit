@@ -1,101 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  completeStreamingTurn,
+  finalizePendingSteps,
+  parseSseBuffer,
+  reduceStreamingTurn,
+  resolveNextAssistantId,
+  upsertStep,
+  type SseEvent,
+} from "@/lib/ai/protocol";
 import { newId } from "@/lib/ids";
-import type {
-  AgentStep,
-  ChatMessage,
-  ClarificationRequest,
-  PatchProposal,
-  PlaceCard,
-  SourceRef,
-} from "@/lib/types";
+import type { ChatMessage } from "@/lib/types";
 
-export type SseEvent = {
-  event: string;
-  data: unknown;
-};
-
-/** Parses buffered SSE frames, returning complete events and any trailing incomplete text. */
-export function parseSseBuffer(buffer: string): { events: SseEvent[]; rest: string } {
-  const normalized = buffer.replace(/\r\n/g, "\n");
-  const blocks = normalized.split("\n\n");
-  const rest = blocks.pop() ?? "";
-  const events: SseEvent[] = [];
-
-  for (const block of blocks) {
-    if (!block.trim()) continue;
-    let event = "message";
-    const dataLines: string[] = [];
-    for (const line of block.split("\n")) {
-      if (line.startsWith(":")) continue;
-      if (line.startsWith("event:")) {
-        event = line.slice(6).trim();
-      } else if (line.startsWith("data:")) {
-        dataLines.push(line.slice(5).trimStart());
-      }
-    }
-    if (dataLines.length === 0) continue;
-    const rawData = dataLines.join("\n");
-    let parsed: unknown = rawData;
-    try {
-      parsed = JSON.parse(rawData);
-    } catch {
-      // Leave non-JSON payload as raw string.
-    }
-    events.push({ event, data: parsed });
-  }
-
-  return { events, rest };
-}
-
-export function upsertStep(steps: AgentStep[] | undefined, incoming: AgentStep): AgentStep[] {
-  const base =
-    incoming.id !== "client-analyze" && steps
-      ? steps.filter((s) => s.id !== "client-analyze")
-      : steps
-        ? [...steps]
-        : [];
-  const idx = base.findIndex((s) => s.id === incoming.id);
-  if (idx >= 0) {
-    base[idx] = incoming;
-  } else {
-    base.push(incoming);
-  }
-  return base;
-}
-
-function hasAssistantContent(msg: ChatMessage): boolean {
-  return Boolean(
-    msg.content ||
-      msg.steps?.length ||
-      msg.sources?.length ||
-      msg.places?.length ||
-      msg.clarification ||
-      msg.proposal ||
-      msg.warnings?.length,
-  );
-}
+export { finalizePendingSteps, parseSseBuffer, upsertStep, type SseEvent };
 
 /** Error thrown when a chat mutation receives HTTP 401 after notifying onUnauthorized. */
 export class ChatUnauthorizedError extends Error {}
-
-/** Marks any running steps on assistantId as skipped and drops empty assistant placeholders. */
-export function finalizePendingSteps(messages: ChatMessage[], assistantId: string): ChatMessage[] {
-  return messages
-    .map((m) => {
-      if (m.id !== assistantId || !m.steps?.some((s) => s.status === "running")) {
-        return m;
-      }
-      return {
-        ...m,
-        steps: m.steps.map((s) =>
-          s.status === "running" ? { ...s, status: "skipped" as const } : s,
-        ),
-      };
-    })
-    .filter((m) => m.id !== assistantId || hasAssistantContent(m));
-}
 
 async function readChatActionError(
   res: Response,
@@ -210,6 +131,7 @@ export function useAgentChat({
         createdAt: now,
       };
       let assistantId = newId("msg");
+      let currentAssistantId = assistantId;
       const assistantPlaceholder: ChatMessage = {
         id: assistantId,
         role: "assistant",
@@ -234,28 +156,6 @@ export function useAgentChat({
         ...prev,
         [targetTripId]: [...(prev[targetTripId] ?? []), userMsg, assistantPlaceholder],
       }));
-
-      const patchAssistant = (updater: (msg: ChatMessage) => ChatMessage) => {
-        setMessagesByTrip((prev) => {
-          const list = prev[targetTripId];
-          if (!list) return prev;
-          return {
-            ...prev,
-            [targetTripId]: list.map((m) => (m.id === assistantId ? updater(m) : m)),
-          };
-        });
-      };
-
-      const finalizeAssistantMessage = () => {
-        setMessagesByTrip((prev) => {
-          const list = prev[targetTripId];
-          if (!list) return prev;
-          return {
-            ...prev,
-            [targetTripId]: finalizePendingSteps(list, assistantId),
-          };
-        });
-      };
 
       try {
         const res = await fetch("/api/chat", {
@@ -282,129 +182,35 @@ export function useAgentChat({
         let buffer = "";
         let doneReceived = false;
 
-        const handleSseEvent = ({ event, data }: SseEvent) => {
-          if (!data || typeof data !== "object") return;
-          const payload = data as Record<string, unknown>;
-
-          switch (event) {
-            case "step": {
-              const step = payload as unknown as AgentStep;
-              if (step.id && step.label) {
-                patchAssistant((m) => ({ ...m, steps: upsertStep(m.steps, step) }));
-              }
-              break;
-            }
-            case "delta": {
-              if (typeof payload.text === "string" && payload.text) {
-                const delta = payload.text;
-                patchAssistant((m) => ({
-                  ...m,
-                  steps: m.steps?.map((s) =>
-                    s.id === "client-analyze" && s.status === "running"
-                      ? { ...s, label: "질문 분석 완료", status: "done" as const }
-                      : s,
-                  ),
-                  content: `${m.content}${delta}`,
-                }));
-              }
-              break;
-            }
-            case "sources": {
-              if (Array.isArray(payload.sources)) {
-                const sources = payload.sources as SourceRef[];
-                patchAssistant((m) => ({ ...m, sources }));
-              }
-              break;
-            }
-            case "places": {
-              if (Array.isArray(payload.places)) {
-                const places = payload.places as PlaceCard[];
-                patchAssistant((m) => ({ ...m, places }));
-              }
-              break;
-            }
-            case "clarification": {
-              const clarification = payload.clarification as ClarificationRequest | undefined;
-              const nextId =
-                typeof payload.messageId === "string" && payload.messageId
-                  ? payload.messageId
-                  : assistantId;
-              const prevId = assistantId;
-              assistantId = nextId;
-              setMessagesByTrip((prev) => ({
-                ...prev,
-                [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
-                  m.id === prevId
-                    ? { ...m, id: nextId, clarification }
-                    : m,
-                ),
-              }));
-              setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: nextId }));
-              break;
-            }
-            case "proposal": {
-              const proposal = payload.proposal as PatchProposal | undefined;
-              const warnings = Array.isArray(payload.warnings)
-                ? (payload.warnings as string[])
-                : undefined;
-              const nextId =
-                typeof payload.messageId === "string" && payload.messageId
-                  ? payload.messageId
-                  : assistantId;
-              const prevId = assistantId;
-              assistantId = nextId;
-              setMessagesByTrip((prev) => ({
-                ...prev,
-                [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
-                  m.id === prevId
-                    ? { ...m, id: nextId, proposal, warnings }
-                    : m,
-                ),
-              }));
-              setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: nextId }));
-              break;
-            }
-            case "done": {
-              doneReceived = true;
-              patchAssistant((m) =>
-                m.steps?.some((s) => s.id === "client-analyze" && s.status === "running")
-                  ? {
-                      ...m,
-                      steps: m.steps.map((s) =>
-                        s.id === "client-analyze" && s.status === "running"
-                          ? { ...s, label: "질문 분석 완료", status: "done" as const }
-                          : s,
-                      ),
-                    }
-                  : m,
-              );
-              const finalId =
-                typeof payload.messageId === "string" && payload.messageId
-                  ? payload.messageId
-                  : assistantId;
-              if (finalId !== assistantId) {
-                const prevId = assistantId;
-                assistantId = finalId;
-                setMessagesByTrip((prev) => ({
-                  ...prev,
-                  [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
-                    m.id === prevId ? { ...m, id: finalId } : m,
-                  ),
-                }));
-              }
-              loadedTripsRef.current.add(targetTripId);
-              break;
-            }
-            case "error": {
-              const message =
-                typeof payload.message === "string" && payload.message
-                  ? payload.message
-                  : "AI 에이전트 요청 중 오류가 발생했습니다.";
-              setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
-              finalizeAssistantMessage();
-              break;
-            }
+        const handleSseEvent = (evt: SseEvent) => {
+          const prevId = currentAssistantId;
+          const nextId = resolveNextAssistantId(prevId, evt);
+          currentAssistantId = nextId;
+          assistantId = nextId;
+          if (evt.event === "done") {
+            doneReceived = true;
+            loadedTripsRef.current.add(targetTripId);
           }
+          if (evt.event === "error" && evt.data && typeof evt.data === "object") {
+            const msg = (evt.data as { message?: unknown }).message;
+            setErrorByTrip((prev) => ({
+              ...prev,
+              [targetTripId]:
+                typeof msg === "string" && msg ? msg : "AI 에이전트 요청 중 오류가 발생했습니다.",
+            }));
+          }
+          if (nextId !== prevId) {
+            setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: nextId }));
+          }
+          setMessagesByTrip((prev) => {
+            const list = prev[targetTripId];
+            if (!list) return prev;
+            const reduced = reduceStreamingTurn(
+              { messages: list, assistantId: prevId, doneReceived, error: "" },
+              evt,
+            );
+            return { ...prev, [targetTripId]: reduced.messages };
+          });
         };
 
         while (true) {
@@ -426,25 +232,28 @@ export function useAgentChat({
           }
         }
 
-        if (!doneReceived) {
-          finalizeAssistantMessage();
-        }
-
-        // Fill fallback summary if backend ended without text delta (matches server fallback).
-        setMessagesByTrip((prev) => ({
-          ...prev,
-          [targetTripId]: (prev[targetTripId] ?? []).map((m) => {
-            if (m.id !== assistantId || m.content) return m;
-            if (m.clarification?.question) return { ...m, content: m.clarification.question };
-            if (m.proposal?.summary) return { ...m, content: m.proposal.summary };
-            if (doneReceived && hasAssistantContent(m)) {
-              return { ...m, content: "조사를 마쳤습니다. 아래 내용을 확인해 주세요." };
-            }
-            return m;
-          }),
-        }));
+        setMessagesByTrip((prev) => {
+          const list = prev[targetTripId];
+          if (!list) return prev;
+          return {
+            ...prev,
+            [targetTripId]: completeStreamingTurn(
+              { messages: list, assistantId: currentAssistantId, doneReceived, error: "" },
+            ).messages,
+          };
+        });
       } catch (err) {
-        finalizeAssistantMessage();
+        setMessagesByTrip((prev) => {
+          const list = prev[targetTripId];
+          if (!list) return prev;
+          return {
+            ...prev,
+            [targetTripId]: completeStreamingTurn(
+              { messages: list, assistantId: currentAssistantId, doneReceived: false, error: "" },
+              { aborted: true },
+            ).messages,
+          };
+        });
         if ((err as { name?: string })?.name === "AbortError") {
           return;
         }

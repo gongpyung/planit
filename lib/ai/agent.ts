@@ -10,9 +10,8 @@ import type {
   Trip,
 } from "../types";
 import { buildSystemPrompt } from "./prompt";
+import { resolveAssistantFallbackContent, type AgentEmitter } from "./protocol";
 import { buildGeminiTools, lookupPlace, searchNaver } from "./tools";
-
-export type AgentEmitter = (event: string, data: unknown) => void;
 
 export type AgentTurnResult = {
   messageId: string;
@@ -611,13 +610,21 @@ export async function runAgentTurn(params: {
       if (s.tool === "analyze" && s.status === "done") {
         s.label = "질문 분석 완료";
       }
+      if (!params.signal?.aborted) {
+        params.emit("step", { ...s });
+      }
     }
   }
 
-  const content =
-    fullText.trim() ||
-    clarification?.question ||
-    (proposal ? proposal.summary : "조사를 마쳤습니다. 아래 내용을 확인해 주세요.");
+  if (!params.signal?.aborted && warnings.length > 0 && !proposal) {
+    params.emit("warnings", { warnings: [...warnings] });
+  }
+
+  const content = resolveAssistantFallbackContent({
+    content: fullText,
+    clarification,
+    proposal,
+  });
 
   return { messageId, content, steps, sources, places, clarification, proposal, warnings };
 }

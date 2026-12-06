@@ -161,13 +161,7 @@ export type Op =
 
 export type AgentStep = {
   id: string;
-  tool:
-    | "analyze"
-    | "google_search"
-    | "search_naver"
-    | "lookup_place"
-    | "ask_user_clarification"
-    | "propose_itinerary_patch";
+  tool: "analyze" | "google_search" | "search_naver" | "lookup_place";
   label: string;
   queries?: string[];
   detail?: string;
