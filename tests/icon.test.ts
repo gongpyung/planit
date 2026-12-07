@@ -5,7 +5,9 @@ import { ICON_NAMES, Icon } from "@/components/Icon";
 
 describe("Icon", () => {
   it("renders every IconName via lucide-react as a decorative SVG", () => {
-    expect(ICON_NAMES.length).toBe(40);
+    expect(ICON_NAMES.length).toBe(42);
+    expect(ICON_NAMES).toContain("arrowLeft");
+    expect(ICON_NAMES).toContain("history");
     for (const name of ICON_NAMES) {
       const markup = renderToStaticMarkup(React.createElement(Icon, { name, size: 18 }));
       expect(markup, `icon "${name}" should render <svg>`).toContain("<svg");

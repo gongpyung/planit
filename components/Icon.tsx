@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ArrowUpRight,
   Bed,
@@ -16,6 +17,7 @@ import {
   Ellipsis,
   ExternalLink,
   GripVertical,
+  History,
   LayoutGrid,
   Lightbulb,
   Lock,
@@ -45,6 +47,7 @@ import {
 
 export type IconName =
   | "arrowDown"
+  | "arrowLeft"
   | "arrowUp"
   | "arrowUpRight"
   | "bed"
@@ -61,6 +64,7 @@ export type IconName =
   | "edit"
   | "externalLink"
   | "grip"
+  | "history"
   | "layoutGrid"
   | "lightbulb"
   | "lock"
@@ -87,6 +91,7 @@ export type IconName =
 
 const ICONS: Record<IconName, LucideIcon> = {
   arrowDown: ArrowDown,
+  arrowLeft: ArrowLeft,
   arrowUp: ArrowUp,
   arrowUpRight: ArrowUpRight,
   bed: Bed,
@@ -103,6 +108,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   edit: PenLine,
   externalLink: ExternalLink,
   grip: GripVertical,
+  history: History,
   layoutGrid: LayoutGrid,
   lightbulb: Lightbulb,
   lock: Lock,
