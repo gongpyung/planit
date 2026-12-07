@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   completeStreamingTurn,
+  extractDoneThread,
   finalizePendingSteps,
   parseSseBuffer,
   reduceStreamingTurn,
@@ -10,9 +11,10 @@ import {
   upsertStep,
   type SseEvent,
 } from "@/lib/ai/protocol";
+import { removeThreadById, replaceThreadInPlace, upsertThreadSorted } from "@/lib/chat-threads";
 import { newId } from "@/lib/ids";
 import { summarizeOpsNotice } from "@/lib/ops-catalog";
-import type { ChatMessage, Op, PatchProposal } from "@/lib/types";
+import type { ChatMessage, ChatThread, Op, PatchProposal } from "@/lib/types";
 
 export { finalizePendingSteps, parseSseBuffer, upsertStep, type SseEvent };
 
@@ -60,13 +62,15 @@ export function useAgentChat({
   onFlashStops?: (stopIds: string[]) => void;
   onNotify?: (message: string, options?: { canUndo?: boolean; proposalMessageId?: string }) => void;
 }) {
+  const [threadsByTrip, setThreadsByTrip] = useState<Record<string, ChatThread[]>>({});
+  const [activeThreadIdByTrip, setActiveThreadIdByTrip] = useState<Record<string, string | null>>({});
   const [messagesByTrip, setMessagesByTrip] = useState<Record<string, ChatMessage[]>>({});
   const [loadingByTrip, setLoadingByTrip] = useState<Record<string, boolean>>({});
   const [streamingMsgIdByTrip, setStreamingMsgIdByTrip] = useState<Record<string, string | null>>({});
   const [errorByTrip, setErrorByTrip] = useState<Record<string, string>>({});
 
   const [lastAppliedByTrip, setLastAppliedByTrip] = useState<Record<string, string | null>>({});
-  // A pending action stores the proposal ID for apply, or null for dismiss/clear.
+  // A pending action stores the proposal ID for apply, or null for dismiss/rename/delete.
   const [pendingActions, setPendingActions] = useState<Record<string, string | null>>({});
   const actionTrips = useRef(new Set<string>());
   const visibleTrip = useRef("");
@@ -76,6 +80,9 @@ export function useAgentChat({
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const streamingRef = useRef<Record<string, string | null>>({});
   streamingRef.current = streamingMsgIdByTrip;
+  const activeThreadRef = useRef<Record<string, string | null>>({});
+  activeThreadRef.current = activeThreadIdByTrip;
+  const switchSeqByTrip = useRef<Record<string, number>>({});
   const onUnauthorizedRef = useRef(onUnauthorized);
   onUnauthorizedRef.current = onUnauthorized;
 
@@ -86,7 +93,11 @@ export function useAgentChat({
     }
     controllersRef.current.clear();
     loadedTripsRef.current.clear();
+    switchSeqByTrip.current = {};
+    activeThreadRef.current = {};
     setLastAppliedByTrip({});
+    setThreadsByTrip({});
+    setActiveThreadIdByTrip({});
     setMessagesByTrip({});
     setLoadingByTrip({});
     setStreamingMsgIdByTrip({});
@@ -104,7 +115,7 @@ export function useAgentChat({
     fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, { cache: "no-store" })
       .then(async (res) => {
         const data = (await res.json().catch(() => null)) as
-          | { messages?: ChatMessage[]; error?: string }
+          | { threads?: ChatThread[]; activeThreadId?: string | null; messages?: ChatMessage[]; error?: string }
           | null;
         if (!res.ok) {
           if (res.status === 401) {
@@ -112,15 +123,28 @@ export function useAgentChat({
           }
           throw new Error(data?.error || "대화 내역을 불러오지 못했습니다.");
         }
-        return data?.messages ?? [];
+        return {
+          threads: data?.threads ?? [],
+          activeThreadId: data?.activeThreadId ?? null,
+          messages: data?.messages ?? [],
+        };
       })
-      .then((loaded) => {
+      .then(({ threads: loadedThreads, activeThreadId: loadedActiveId, messages: loadedMessages }) => {
         if (cancelled) return;
         loadedTripsRef.current.add(targetTripId);
+        setThreadsByTrip((prev) =>
+          prev[targetTripId] !== undefined ? prev : { ...prev, [targetTripId]: loadedThreads },
+        );
         // Never overwrite an active or already-updated local conversation for this trip.
         if (streamingRef.current[targetTripId]) return;
+        if (activeThreadRef.current[targetTripId] === undefined) {
+          activeThreadRef.current = { ...activeThreadRef.current, [targetTripId]: loadedActiveId };
+        }
+        setActiveThreadIdByTrip((prev) =>
+          prev[targetTripId] !== undefined ? prev : { ...prev, [targetTripId]: loadedActiveId },
+        );
         setMessagesByTrip((prev) =>
-          prev[targetTripId] !== undefined ? prev : { ...prev, [targetTripId]: loaded },
+          prev[targetTripId] !== undefined ? prev : { ...prev, [targetTripId]: loadedMessages },
         );
         setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
       })
@@ -150,6 +174,8 @@ export function useAgentChat({
       if (streamingRef.current[tripId]) return;
 
       const targetTripId = tripId;
+      const targetThreadId = activeThreadRef.current[targetTripId] ?? null;
+      switchSeqByTrip.current[targetTripId] = (switchSeqByTrip.current[targetTripId] ?? 0) + 1;
       const now = new Date().toISOString();
       const userMsg: ChatMessage = {
         id: newId("msg"),
@@ -177,6 +203,7 @@ export function useAgentChat({
       const controller = new AbortController();
       controllersRef.current.set(targetTripId, controller);
 
+      setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: false }));
       setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
       setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: assistantId }));
       setMessagesByTrip((prev) => ({
@@ -188,7 +215,11 @@ export function useAgentChat({
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tripId: targetTripId, message: text }),
+          body: JSON.stringify({
+            tripId: targetTripId,
+            threadId: targetThreadId ?? undefined,
+            message: text,
+          }),
           signal: controller.signal,
         });
 
@@ -217,6 +248,15 @@ export function useAgentChat({
           if (evt.event === "done") {
             doneReceived = true;
             loadedTripsRef.current.add(targetTripId);
+            const doneThread = extractDoneThread(evt);
+            if (doneThread) {
+              activeThreadRef.current = { ...activeThreadRef.current, [targetTripId]: doneThread.id };
+              setActiveThreadIdByTrip((prev) => ({ ...prev, [targetTripId]: doneThread.id }));
+              setThreadsByTrip((prev) => ({
+                ...prev,
+                [targetTripId]: upsertThreadSorted(prev[targetTripId] ?? [], doneThread),
+              }));
+            }
           }
           if (evt.event === "error" && evt.data && typeof evt.data === "object") {
             const msg = (evt.data as { message?: unknown }).message;
@@ -373,17 +413,119 @@ export function useAgentChat({
     });
   }
 
-  async function clear() {
-    const fallback = "대화 내역을 비우지 못했습니다.";
+  const startNewThread = useCallback(() => {
+    if (!isEditor || !tripId) return;
+    if (streamingRef.current[tripId] || actionTrips.current.has(tripId)) return;
+    switchSeqByTrip.current[tripId] = (switchSeqByTrip.current[tripId] ?? 0) + 1;
+    activeThreadRef.current = { ...activeThreadRef.current, [tripId]: null };
+    setActiveThreadIdByTrip((prev) => ({ ...prev, [tripId]: null }));
+    setMessagesByTrip((prev) => ({ ...prev, [tripId]: [] }));
+    setLoadingByTrip((prev) => ({ ...prev, [tripId]: false }));
+    setErrorByTrip((prev) => ({ ...prev, [tripId]: "" }));
+    clearLastAppliedProposal(tripId);
+  }, [clearLastAppliedProposal, isEditor, tripId]);
+
+  const selectThread = useCallback(
+    async (threadId: string) => {
+      if (!isEditor || !tripId || !threadId) return;
+      if (streamingRef.current[tripId] || actionTrips.current.has(tripId)) return;
+      if (activeThreadRef.current[tripId] === threadId) return;
+
+      const targetTripId = tripId;
+      const seq = (switchSeqByTrip.current[targetTripId] ?? 0) + 1;
+      switchSeqByTrip.current[targetTripId] = seq;
+      setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: true }));
+      setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
+
+      try {
+        const res = await fetch(
+          `/api/trips/${encodeURIComponent(targetTripId)}/chat/${encodeURIComponent(threadId)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) {
+          throw await readChatActionError(
+            res,
+            "대화 내역을 불러오지 못했습니다.",
+            onUnauthorizedRef.current,
+          );
+        }
+        const data = (await res.json()) as { thread: ChatThread; messages: ChatMessage[] };
+        if (switchSeqByTrip.current[targetTripId] !== seq) return;
+        activeThreadRef.current = { ...activeThreadRef.current, [targetTripId]: data.thread.id };
+        setActiveThreadIdByTrip((prev) => ({ ...prev, [targetTripId]: data.thread.id }));
+        setMessagesByTrip((prev) => ({ ...prev, [targetTripId]: data.messages ?? [] }));
+        setThreadsByTrip((prev) => ({
+          ...prev,
+          [targetTripId]: replaceThreadInPlace(prev[targetTripId] ?? [], data.thread),
+        }));
+      } catch (err) {
+        if (switchSeqByTrip.current[targetTripId] !== seq) return;
+        if (!(err instanceof ChatUnauthorizedError)) {
+          const message = err instanceof Error ? err.message : "대화 내역을 불러오지 못했습니다.";
+          setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
+          if (visibleTrip.current === targetTripId) onNotify?.(message);
+        }
+      } finally {
+        if (switchSeqByTrip.current[targetTripId] === seq) {
+          setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: false }));
+        }
+      }
+    },
+    [isEditor, onNotify, tripId],
+  );
+
+  async function renameThread(threadId: string, title: string): Promise<ChatThread | null> {
+    const targetTripId = tripId;
+    const fallback = "대화 이름을 변경하지 못했습니다.";
+    let updated: ChatThread | null = null;
     await runChatAction(null, fallback, async () => {
-      controllersRef.current.get(tripId)?.abort();
-      controllersRef.current.delete(tripId);
-      const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/chat`, { method: "DELETE" });
+      const res = await fetch(
+        `/api/trips/${encodeURIComponent(targetTripId)}/chat/${encodeURIComponent(threadId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title }),
+        },
+      );
       if (!res.ok) throw await readChatActionError(res, fallback, onUnauthorizedRef.current);
-      setMessagesByTrip((prev) => ({ ...prev, [tripId]: [] }));
-      setErrorByTrip((prev) => ({ ...prev, [tripId]: "" }));
-      clearLastAppliedProposal(tripId);
+      const data = (await res.json()) as { thread: ChatThread };
+      updated = data.thread;
+      setThreadsByTrip((prev) => ({
+        ...prev,
+        [targetTripId]: replaceThreadInPlace(prev[targetTripId] ?? [], data.thread),
+      }));
     });
+    return updated;
+  }
+
+  async function deleteThread(threadId: string): Promise<boolean> {
+    const targetTripId = tripId;
+    const fallback = "대화 기록을 삭제하지 못했습니다.";
+    let deleted = false;
+    await runChatAction(null, fallback, async () => {
+      const res = await fetch(
+        `/api/trips/${encodeURIComponent(targetTripId)}/chat/${encodeURIComponent(threadId)}`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) throw await readChatActionError(res, fallback, onUnauthorizedRef.current);
+      deleted = true;
+      setThreadsByTrip((prev) => ({
+        ...prev,
+        [targetTripId]: removeThreadById(prev[targetTripId] ?? [], threadId),
+      }));
+      if (activeThreadRef.current[targetTripId] === threadId) {
+        controllersRef.current.get(targetTripId)?.abort();
+        controllersRef.current.delete(targetTripId);
+        switchSeqByTrip.current[targetTripId] = (switchSeqByTrip.current[targetTripId] ?? 0) + 1;
+        activeThreadRef.current = { ...activeThreadRef.current, [targetTripId]: null };
+        setActiveThreadIdByTrip((prev) => ({ ...prev, [targetTripId]: null }));
+        setMessagesByTrip((prev) => ({ ...prev, [targetTripId]: [] }));
+        setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: false }));
+        setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
+        clearLastAppliedProposal(targetTripId);
+      }
+    });
+    return deleted;
   }
 
   const stopStreaming = useCallback(() => {
@@ -391,6 +533,11 @@ export function useAgentChat({
     controllersRef.current.get(tripId)?.abort();
   }, [tripId]);
 
+  const threads = tripId ? (threadsByTrip[tripId] ?? []) : [];
+  const activeThreadId = tripId ? (activeThreadIdByTrip[tripId] ?? null) : null;
+  const activeThread = activeThreadId
+    ? (threads.find((t) => t.id === activeThreadId) ?? null)
+    : null;
   const messages = tripId ? (messagesByTrip[tripId] ?? []) : [];
   const loading = tripId ? Boolean(loadingByTrip[tripId]) : false;
   const streamingMessageId = tripId ? (streamingMsgIdByTrip[tripId] ?? null) : null;
@@ -398,6 +545,9 @@ export function useAgentChat({
   const error = tripId ? (errorByTrip[tripId] ?? "") : "";
 
   return {
+    threads,
+    activeThreadId,
+    activeThread,
     messages,
     loading,
     streaming,
@@ -405,12 +555,15 @@ export function useAgentChat({
     error,
     sendMessage,
     stopStreaming,
+    startNewThread,
+    selectThread,
+    renameThread,
+    deleteThread,
     dismissProposal,
     applyProposal,
     applyingProposalId: pendingActions[tripId] ?? null,
     chatActionPending: Object.hasOwn(pendingActions, tripId),
     undoableMessageId: resolveUndoableProposalId(lastAppliedByTrip[tripId] ?? null, messages),
     clearLastAppliedProposal,
-    clear,
   };
 }
