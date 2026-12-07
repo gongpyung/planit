@@ -41,6 +41,7 @@ import {
 import { buildStopEditOps, type StopFormValues } from "@/lib/stopOrder";
 import { LABELS } from "@/lib/labels";
 import type {
+  ChatThread,
   ChecklistItem,
   ChecklistItemPatch,
   FlightLeg,
@@ -474,6 +475,29 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         setSelectedStop(null);
         setInlineMapStop(null);
         showToast(`‘${targetTrip.title}’ 여행을 삭제했습니다.`);
+      },
+    });
+  }
+
+  async function handleRenameChatThread(threadId: string, title: string): Promise<boolean> {
+    if (!activeTrip || !isEditor) return false;
+    const updated = await chat.renameThread(threadId, title);
+    if (updated) {
+      showToast("대화 이름을 변경했습니다.");
+      return true;
+    }
+    return false;
+  }
+
+  function requestDeleteChatThread(thread: ChatThread) {
+    if (!activeTrip || !isEditor) return;
+    setConfirmState({
+      title: "대화 삭제",
+      message: `‘${thread.title}’ 대화를 삭제할까요? 삭제한 대화는 복구할 수 없습니다.`,
+      confirmLabel: "삭제",
+      onConfirm: async () => {
+        const deleted = await chat.deleteThread(thread.id);
+        if (deleted) showToast("대화를 삭제했습니다.");
       },
     });
   }
@@ -1008,6 +1032,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         open={effectiveChatOpen}
         trip={activeTrip}
         readOnly={isReadOnlyTrip}
+        threads={chat.threads}
+        activeThread={chat.activeThread}
         messages={chat.messages}
         loading={chat.loading}
         streaming={chat.streaming}
@@ -1020,7 +1046,10 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         onClose={() => setChatOpen(false)}
         onSend={chat.sendMessage}
         onStop={chat.stopStreaming}
-        onClear={chat.clear}
+        onNewThread={chat.startNewThread}
+        onSelectThread={chat.selectThread}
+        onRenameThread={handleRenameChatThread}
+        onRequestDeleteThread={requestDeleteChatThread}
         onApplyProposal={chat.applyProposal}
         onDismissProposal={chat.dismissProposal}
         onUndo={canEditTrip && canUndo && !busy ? handleUndo : undefined}
