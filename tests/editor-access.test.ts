@@ -29,7 +29,10 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function setup(apply: (body: Record<string, unknown>) => Promise<Response> | Response) {
+function setup(
+  apply: (body: Record<string, unknown>) => Promise<Response> | Response,
+  isEditor = true,
+) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/trips/trip/apply") return apply(JSON.parse(String(init?.body)));
     if (url === "/api/auth/lock") return Response.json({ isEditor: false });
@@ -40,7 +43,7 @@ function setup(apply: (body: Record<string, unknown>) => Promise<Response> | Res
 
   let api!: ReturnType<typeof useTrips>;
   function Fixture() {
-    api = useTrips({ trips: [trip], isEditor: true, authConfigured: true });
+    api = useTrips({ trips: [trip], isEditor, authConfigured: true });
     return null;
   }
   renderToStaticMarkup(createElement(Fixture));
@@ -95,6 +98,60 @@ describe("editor access in useTrips", () => {
     expect(api.markUnauthorized(oldAccess)).toBe(false);
     expect(await api.applyOps(trip.id, [], { proposalMessageId: "new" }))
       .toMatchObject({ applied: 1 });
+  });
+
+  it.each([true, false])(
+    "preserves newly unlocked access when an ordinary request gets a late 401 (initial editor: %s)",
+    async (isEditor) => {
+      const pending = deferred<Response>();
+      const requested = deferred<void>();
+      const api = setup((body) => {
+        if (!body.proposalMessageId) {
+          requested.resolve();
+          return pending.promise;
+        }
+        return Response.json(applied);
+      }, isEditor);
+      const previous = api.applyOps(trip.id, []).catch((error: unknown) => error);
+      await requested.promise;
+      await api.lock();
+      await api.unlock("passcode");
+
+      pending.resolve(Response.json({ error: "편집 권한이 필요합니다." }, { status: 401 }));
+
+      expect(await previous).toMatchObject({ name: "Error", message: "편집 권한이 필요합니다." });
+      await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
+    },
+  );
+
+  it("revokes current editor access when its ordinary request returns 401", async () => {
+    const api = setup(() => Response.json({ error: "편집 권한이 필요합니다." }, { status: 401 }));
+
+    await expect(api.applyOps(trip.id, [])).rejects.toMatchObject({
+      name: "Error",
+      message: "편집 권한이 필요합니다.",
+    });
+    expect(api.editorAccess?.aborted).toBe(true);
+  });
+
+  it("tracks the editor access of an ordinary mutation before it enters the queue", async () => {
+    const pending = deferred<Response>();
+    const api = setup((body) => {
+      if (body.label === "blocker") return pending.promise;
+      if (body.label === "queued") {
+        return Response.json({ error: "편집 권한이 필요합니다." }, { status: 401 });
+      }
+      return Response.json(applied);
+    });
+    const blocker = api.applyOps(trip.id, [], { label: "blocker" });
+    const queued = api.applyOps(trip.id, [], { label: "queued" }).catch((error: unknown) => error);
+    await api.lock();
+    await api.unlock("passcode");
+    pending.resolve(Response.json(applied));
+    await blocker;
+
+    expect(await queued).toMatchObject({ name: "Error", message: "편집 권한이 필요합니다." });
+    await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
   });
 
   it("delivers a current proposal 401 through the shared auth error path once", async () => {

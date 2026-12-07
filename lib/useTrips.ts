@@ -352,13 +352,19 @@ export function useTrips(initial?: InitialTripsState) {
   }, [isEditor, activeTrip?.id]);
 
   const handleApiError = useCallback(
-    async (res: Response, fallback: string, reportError = true, proposalAccess?: AbortSignal): Promise<never> => {
+    async (
+      res: Response,
+      fallback: string,
+      requestAccess: AbortSignal | null,
+      { reportError = true, isProposal = false } = {},
+    ): Promise<never> => {
+      const proposalAccess = isProposal ? requestAccess ?? undefined : undefined;
       const data = await readJsonSafe<Record<string, unknown>>(res);
       proposalAccess?.throwIfAborted();
       const message = typeof data?.error === "string" && data.error ? data.error : fallback;
       if (res.status === 401) {
         if (proposalAccess) throw new UnauthorizedError(message);
-        markUnauthorized();
+        if (requestAccess) markUnauthorized(requestAccess);
       }
       if (res.status === 409) {
         await refreshTrips(proposalAccess).catch(() => undefined);
@@ -400,14 +406,15 @@ export function useTrips(initial?: InitialTripsState) {
   }, [markUnauthorized, withBusy]);
 
   const createTrip = useCallback(
-    async (values: TripFormValues): Promise<Trip> =>
-      withBusy(async () => {
+    async (values: TripFormValues): Promise<Trip> => {
+      const requestAccess = editorLifetime.signal;
+      return withBusy(async () => {
         const res = await fetch("/api/trips", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(values),
         });
-        if (!res.ok) return handleApiError(res, "여행을 생성하지 못했습니다.");
+        if (!res.ok) return handleApiError(res, "여행을 생성하지 못했습니다.", requestAccess);
         const data = await readJsonSafe<{ trip?: Trip }>(res);
         if (!data?.trip) throw new Error("생성된 여행 응답이 올바르지 않습니다.");
         const created = data.trip;
@@ -417,13 +424,15 @@ export function useTrips(initial?: InitialTripsState) {
         setUndoCounts((prev) => ({ ...prev, [created.id]: 0 }));
         setError("");
         return created;
-      }),
-    [commitTrips, handleApiError, withBusy],
+      });
+    },
+    [commitTrips, editorLifetime, handleApiError, withBusy],
   );
 
   const updateTripMeta = useCallback(
-    async (tripId: string, values: TripFormValues): Promise<Trip> =>
-      withBusy(() =>
+    async (tripId: string, values: TripFormValues): Promise<Trip> => {
+      const requestAccess = editorLifetime.signal;
+      return withBusy(() =>
         getCoordinator().enqueueMutation(tripId, async () => {
           const visitedAckAtStart = visitedAcksRef.current.get(tripId);
           const current = serverTripsRef.current.find((t) => t.id === tripId);
@@ -437,7 +446,7 @@ export function useTrips(initial?: InitialTripsState) {
               ...values,
             }),
           });
-          if (!res.ok) return handleApiError(res, "여행 정보를 저장하지 못했습니다.");
+          if (!res.ok) return handleApiError(res, "여행 정보를 저장하지 못했습니다.", requestAccess);
           const data = await readJsonSafe<{ trip?: Trip }>(res);
           if (!data?.trip) throw new Error("수정된 여행 응답이 올바르지 않습니다.");
           const updated = reconcileResponse(data.trip, current, visitedAckAtStart);
@@ -450,13 +459,15 @@ export function useTrips(initial?: InitialTripsState) {
           setError("");
           return updated;
         }),
-      ),
-    [commitTrips, getCoordinator, handleApiError, projectPendingState, reconcileResponse, withBusy],
+      );
+    },
+    [commitTrips, editorLifetime, getCoordinator, handleApiError, projectPendingState, reconcileResponse, withBusy],
   );
 
   const duplicateTrip = useCallback(
-    async (tripId: string): Promise<Trip> =>
-      withBusy(async () => {
+    async (tripId: string): Promise<Trip> => {
+      const requestAccess = editorLifetime.signal;
+      return withBusy(async () => {
         const source = tripsRef.current.find((t) => t.id === tripId);
         if (!source) throw new Error("복제할 여행을 찾을 수 없습니다.");
 
@@ -495,7 +506,7 @@ export function useTrips(initial?: InitialTripsState) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ importTrips: [cloned] }),
         });
-        if (!res.ok) return handleApiError(res, "여행을 복제하지 못했습니다.");
+        if (!res.ok) return handleApiError(res, "여행을 복제하지 못했습니다.", requestAccess);
         const data = await readJsonSafe<{ trips?: Trip[] }>(res);
         const created = data?.trips?.[0];
         if (!created) throw new Error("복제된 여행 응답이 올바르지 않습니다.");
@@ -505,17 +516,19 @@ export function useTrips(initial?: InitialTripsState) {
         setUndoCounts((prev) => ({ ...prev, [created.id]: 0 }));
         setError("");
         return created;
-      }),
-    [commitTrips, handleApiError, withBusy],
+      });
+    },
+    [commitTrips, editorLifetime, handleApiError, withBusy],
   );
 
   const deleteTrip = useCallback(
-    async (tripId: string): Promise<void> =>
-      withBusy(async () => {
+    async (tripId: string): Promise<void> => {
+      const requestAccess = editorLifetime.signal;
+      return withBusy(async () => {
         const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, {
           method: "DELETE",
         });
-        if (!res.ok) return handleApiError(res, "여행을 삭제하지 못했습니다.");
+        if (!res.ok) return handleApiError(res, "여행을 삭제하지 못했습니다.", requestAccess);
         serverTripsRef.current = serverTripsRef.current.filter((t) => t.id !== tripId);
         const remaining = tripsRef.current.filter((t) => t.id !== tripId);
         commitTrips(() => remaining);
@@ -528,19 +541,21 @@ export function useTrips(initial?: InitialTripsState) {
           return next;
         });
         setError("");
-      }),
-    [commitTrips, handleApiError, withBusy],
+      });
+    },
+    [commitTrips, editorLifetime, handleApiError, withBusy],
   );
 
   const importTrips = useCallback(
-    async (rawTrips: unknown[]): Promise<Trip[]> =>
-      withBusy(async () => {
+    async (rawTrips: unknown[]): Promise<Trip[]> => {
+      const requestAccess = editorLifetime.signal;
+      return withBusy(async () => {
         const res = await fetch("/api/trips", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ importTrips: rawTrips }),
         });
-        if (!res.ok) return handleApiError(res, "여행 데이터를 불러오지 못했습니다.");
+        if (!res.ok) return handleApiError(res, "여행 데이터를 불러오지 못했습니다.", requestAccess);
         const data = await readJsonSafe<{ trips?: Trip[] }>(res);
         const added = data?.trips ?? [];
         if (added.length === 0) throw new Error("가져올 수 있는 여행 데이터가 없습니다.");
@@ -549,8 +564,9 @@ export function useTrips(initial?: InitialTripsState) {
         setActiveTripId(added[0].id);
         setError("");
         return added;
-      }),
-    [commitTrips, handleApiError, withBusy],
+      });
+    },
+    [commitTrips, editorLifetime, handleApiError, withBusy],
   );
 
   const applyOps = useCallback(
@@ -559,8 +575,9 @@ export function useTrips(initial?: InitialTripsState) {
       ops: OpInput[],
       options?: { label?: string; proposalMessageId?: string; optimisticMove?: boolean },
     ): Promise<{ trip: Trip; applied: number; warnings: string[]; touchedStopIds: string[] }> => {
+      const requestAccess = editorLifetime.signal;
       const isProposal = Boolean(options?.proposalMessageId);
-      const proposalAccess = isProposal ? editorLifetime.signal : undefined;
+      const proposalAccess = isProposal ? requestAccess : undefined;
       if (proposalAccess === null) throw new DOMException("Editor access was revoked.", "AbortError");
 
       // Apply proposals only after confirmation so revocation leaves no optimistic edits behind.
@@ -626,8 +643,8 @@ export function useTrips(initial?: InitialTripsState) {
               return await handleApiError(
                 res,
                 "일정을 반영하지 못했습니다.",
-                !isProposal && !stopMove,
-                proposalAccess,
+                requestAccess,
+                { reportError: !isProposal && !stopMove, isProposal },
               );
             }
             const data = await readJsonSafe<{
@@ -693,8 +710,9 @@ export function useTrips(initial?: InitialTripsState) {
   );
 
   const undo = useCallback(
-    async (tripId: string): Promise<{ trip: Trip; label: string; touchedStopIds: string[] }> =>
-      withBusy(() =>
+    async (tripId: string): Promise<{ trip: Trip; label: string; touchedStopIds: string[] }> => {
+      const requestAccess = editorLifetime.signal;
+      return withBusy(() =>
         getCoordinator().enqueueMutation(tripId, async () => {
           const visitedAckAtStart = visitedAcksRef.current.get(tripId);
           const current = serverTripsRef.current.find((t) => t.id === tripId);
@@ -708,7 +726,7 @@ export function useTrips(initial?: InitialTripsState) {
               typeof data?.error === "string" ? data.error : "되돌릴 변경 이력이 없습니다.";
             throw new Error(message);
           }
-          if (!res.ok) return handleApiError(res, "되돌리기에 실패했습니다.");
+          if (!res.ok) return handleApiError(res, "되돌리기에 실패했습니다.", requestAccess);
           const data = await readJsonSafe<{ trip?: Trip; label?: string }>(res);
           if (!data?.trip) throw new Error("되돌리기 응답이 올바르지 않습니다.");
           const restored = reconcileResponse(data.trip, current, visitedAckAtStart);
@@ -730,8 +748,9 @@ export function useTrips(initial?: InitialTripsState) {
             touchedStopIds,
           };
         }),
-      ),
-    [commitTrips, getCoordinator, handleApiError, projectPendingState, reconcileResponse, withBusy],
+      );
+    },
+    [commitTrips, editorLifetime, getCoordinator, handleApiError, projectPendingState, reconcileResponse, withBusy],
   );
 
   const getVisited = useCallback(
@@ -762,6 +781,7 @@ export function useTrips(initial?: InitialTripsState) {
         return;
       }
 
+      const requestAccess = editorLifetime.signal;
       const prevVisited = trip.visited;
       const nextVisited = prevVisited.includes(key)
         ? prevVisited.filter((item) => item !== key)
@@ -780,7 +800,7 @@ export function useTrips(initial?: InitialTripsState) {
             body: JSON.stringify({ visited: visitedPayload }),
           });
           if (!res.ok) {
-            return handleApiError(res, errorMessage);
+            return handleApiError(res, errorMessage, requestAccess);
           }
           const data = await readJsonSafe<{ trip?: Trip }>(res);
           const confirmedVisited = data?.trip?.visited ?? visitedPayload;
@@ -797,7 +817,7 @@ export function useTrips(initial?: InitialTripsState) {
         },
       });
     },
-    [commitTrips, getCoordinator, handleApiError, isEditor, localVisitedByTrip],
+    [commitTrips, editorLifetime, getCoordinator, handleApiError, isEditor, localVisitedByTrip],
   );
 
   const toggleVisited = useCallback(
