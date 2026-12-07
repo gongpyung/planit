@@ -1,7 +1,29 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { Dialog } from "radix-ui";
 import { Icon } from "./Icon";
+
+/** Captures the active element on open and restores focus when a controlled Radix modal closes. */
+export function useRestoreFocus(open: boolean): (event: Event) => void {
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (open) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+  }, [open]);
+
+  return (event: Event) => {
+    event.preventDefault();
+    const prev = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (prev?.isConnected) {
+      prev.focus();
+    }
+  };
+}
 
 export type ModalProps = {
   open: boolean;
@@ -12,6 +34,7 @@ export type ModalProps = {
   size?: "sm" | "md" | "lg";
 };
 
+/** Accessible dialog modal backed by radix-ui Dialog with coarse-pointer autofocus guard. */
 export function Modal({
   open,
   title,
@@ -20,81 +43,55 @@ export function Modal({
   footer,
   size = "md",
 }: ModalProps) {
-  const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-
-    const previousOverflow = document.body.style.overflow;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    document.body.style.overflow = "hidden";
-
-    const panel = panelRef.current;
-    if (panel) {
-      const isCoarse = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
-      if (isCoarse) {
-        panel.focus();
-      } else {
-        const target = panel.querySelector<HTMLElement>(
-          "[data-autofocus], input:not([type='hidden']), textarea, select, button:not(.modal-close)",
-        );
-        (target ?? panel).focus();
-      }
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCloseRef.current();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus?.();
-    };
-  }, [open]);
-
-  if (!open) return null;
-
+  const handleCloseAutoFocus = useRestoreFocus(open);
   const sizeClass = size === "sm" ? " modal-panel--sm" : size === "lg" ? " modal-panel--lg" : "";
 
+  function handleOpenAutoFocus(event: Event) {
+    event.preventDefault();
+    const panel = panelRef.current;
+    if (!panel) return;
+    const isCoarse = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+    if (isCoarse) {
+      panel.focus();
+      return;
+    }
+    const target = panel.querySelector<HTMLElement>(
+      "[data-autofocus], input:not([type='hidden']), textarea, select, button:not(.modal-close)",
+    );
+    (target ?? panel).focus();
+  }
+
   return (
-    <div
-      className="modal-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
+    <Dialog.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
-      <div
-        ref={panelRef}
-        className={`modal-panel${sizeClass}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-      >
-        <div className="modal-header">
-          <h2 id={titleId}>{title}</h2>
-          <button
-            type="button"
-            className="modal-close"
-            onClick={onClose}
-            aria-label="닫기"
-          >
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-        <div className="modal-body">{children}</div>
-        {footer ? <div className="modal-footer">{footer}</div> : null}
-      </div>
-    </div>
+      <Dialog.Portal>
+        <Dialog.Overlay className="modal-overlay" />
+        <Dialog.Content
+          ref={panelRef}
+          className={`modal-panel${sizeClass}`}
+          aria-describedby={undefined}
+          onOpenAutoFocus={handleOpenAutoFocus}
+          onCloseAutoFocus={handleCloseAutoFocus}
+        >
+          <div className="modal-header">
+            <Dialog.Title asChild>
+              <h2>{title}</h2>
+            </Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" className="modal-close" aria-label="닫기">
+                <Icon name="close" size={18} />
+              </button>
+            </Dialog.Close>
+          </div>
+          <div className="modal-body">{children}</div>
+          {footer ? <div className="modal-footer">{footer}</div> : null}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

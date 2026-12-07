@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DropdownMenu } from "radix-ui";
 import type { Trip } from "@/lib/types";
 import { Icon } from "./Icon";
 import { ColorModeButton } from "./ColorModeButton";
@@ -53,37 +54,14 @@ export function TopUtilityBar({
   const canMutateTrip = isEditor && !isReadOnlyTrip;
   const deleteAllowed = canDelete ?? trips.length > 1;
   const [menuOpen, setMenuOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
+  const actionSelectedRef = useRef(false);
 
   useEffect(() => {
     setMenuOpen(false);
   }, [isEditor, activeTripId]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-      }
-    };
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("pointerdown", handlePointerDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("pointerdown", handlePointerDown);
-    };
-  }, [menuOpen]);
-
   function runMenuAction(action: () => void) {
-    setMenuOpen(false);
+    actionSelectedRef.current = true;
     action();
   }
 
@@ -166,97 +144,91 @@ export function TopUtilityBar({
                   <span>편집 중</span>
                 </button>
 
-                <div ref={moreRef} className="utility-bar__more">
-                  <button
-                    type="button"
-                    className={`tool-button utility-bar__more-btn${menuOpen ? " is-active" : ""}`}
-                    disabled={busy}
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    aria-label="여행 도구 더보기"
-                    onClick={() => setMenuOpen((prev) => !prev)}
-                  >
-                    <Icon name="moreHorizontal" size={18} />
-                  </button>
+                <div className="utility-bar__more">
+                  <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
+                    <DropdownMenu.Trigger asChild>
+                      <button
+                        type="button"
+                        className={`tool-button utility-bar__more-btn${menuOpen ? " is-active" : ""}`}
+                        disabled={busy}
+                        aria-label="여행 도구 더보기"
+                      >
+                        <Icon name="moreHorizontal" size={18} />
+                      </button>
+                    </DropdownMenu.Trigger>
 
-                  {menuOpen ? (
-                    <>
-                      <div
-                        className="utility-more__backdrop"
-                        aria-hidden="true"
-                        onClick={() => setMenuOpen(false)}
-                      />
-                      <div className="utility-more__menu" role="menu" aria-label="여행 도구">
-                        <button
-                          type="button"
-                          role="menuitem"
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content
+                        className="utility-more__menu"
+                        align="end"
+                        sideOffset={6}
+                        collisionPadding={12}
+                        aria-label="여행 도구"
+                        onCloseAutoFocus={(event) => {
+                          if (actionSelectedRef.current) {
+                            event.preventDefault();
+                            actionSelectedRef.current = false;
+                          }
+                        }}
+                      >
+                        <DropdownMenu.Item
                           className="utility-more__item"
                           disabled={busy}
-                          onClick={() => runMenuAction(onNewTrip)}
+                          onSelect={() => runMenuAction(onNewTrip)}
                         >
                           <Icon name="plus" size={15} />
                           <span>새 여행 만들기</span>
-                        </button>
+                        </DropdownMenu.Item>
                         {canMutateTrip ? (
-                          <button
-                            type="button"
-                            role="menuitem"
+                          <DropdownMenu.Item
                             className="utility-more__item"
                             disabled={busy}
-                            onClick={() => runMenuAction(onEditTrip)}
+                            onSelect={() => runMenuAction(onEditTrip)}
                           >
                             <Icon name="edit" size={15} />
                             <span>여행 정보 편집</span>
-                          </button>
+                          </DropdownMenu.Item>
                         ) : null}
-                        <button
-                          type="button"
-                          role="menuitem"
+                        <DropdownMenu.Item
                           className="utility-more__item"
                           disabled={busy}
-                          onClick={() => runMenuAction(onDuplicateTrip)}
+                          onSelect={() => runMenuAction(onDuplicateTrip)}
                         >
                           <Icon name="copy" size={15} />
                           <span>여행 복제</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
                           className="utility-more__item"
                           disabled={busy}
-                          onClick={() => runMenuAction(onShareTrip)}
+                          onSelect={() => runMenuAction(onShareTrip)}
                         >
                           <Icon name="share" size={15} />
                           <span>공유 링크 관리</span>
-                        </button>
+                        </DropdownMenu.Item>
                         {canMutateTrip ? (
                           <>
-                            <button
-                              type="button"
-                              role="menuitem"
+                            <DropdownMenu.Item
                               className="utility-more__item"
                               disabled={busy}
-                              onClick={() => runMenuAction(onUndo)}
+                              onSelect={() => runMenuAction(onUndo)}
                             >
                               <Icon name="undo" size={15} />
                               <span>되돌리기</span>
-                            </button>
-                            <div className="utility-more__divider" role="separator" />
-                            <button
-                              type="button"
-                              role="menuitem"
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Separator className="utility-more__divider" />
+                            <DropdownMenu.Item
                               className="utility-more__item is-danger"
                               disabled={busy || !deleteAllowed}
-                              onClick={() => runMenuAction(onDeleteTrip)}
+                              onSelect={() => runMenuAction(onDeleteTrip)}
                             >
                               <Icon name="trash" size={15} />
                               <span>여행 삭제</span>
-                            </button>
+                            </DropdownMenu.Item>
                           </>
                         ) : null}
-                      </div>
-                    </>
-                  ) : null}
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
                 </div>
               </>
             ) : (

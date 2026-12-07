@@ -5,7 +5,7 @@ Before touching UI, DOM structure, CSS, visual copy, manifest colors, responsive
 For Airbnb-inspired UI work:
 
 - Treat `DESIGN.md` as the design contract and update it before introducing new tokens, components, states, breakpoints, or motion.
-- Stack is Next.js 15 App Router + TypeScript + Supabase Postgres + `@google/genai`. Do not add UI component libraries, Tailwind, CSS frameworks, or icon packages unless the user explicitly requests them.
+- Stack is Next.js 15 App Router + TypeScript + Supabase Postgres + `@google/genai`. Prefer well-established, widely adopted libraries for complex UI or interaction patterns instead of hand-rolling them, keeping visuals aligned with `DESIGN.md` tokens.
 - Do not use Airbnb logos, wordmarks, proprietary font files, trademarked assets, or brand copy.
 - Keep `airbnb` as the default theme and preserve backward compatibility for the 6 legacy theme presets.
 - Preserve itinerary filters, category chips, map links/iframes, visited state, deep links, mobile inline maps, and print output.

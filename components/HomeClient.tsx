@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DayChips } from "@/components/CategoryFilter";
 import { ChatPanel } from "@/components/ChatPanel";
 import { ChecklistView } from "@/components/ChecklistView";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DayNav } from "@/components/DayNav";
 import { ItineraryList } from "@/components/ItineraryList";
 import { MapPanel } from "@/components/MapPanel";
-import { Modal } from "@/components/Modal";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { PasscodeModal } from "@/components/PasscodeModal";
 import { ShareModal } from "@/components/ShareModal";
@@ -23,6 +23,7 @@ import {
 import { SummaryView } from "@/components/SummaryView";
 import { TipDialog, type TipFormValues } from "@/components/TipDialog";
 import { TipsView } from "@/components/TipsView";
+import { ToastHost } from "@/components/ToastHost";
 import { TopUtilityBar } from "@/components/TopUtilityBar";
 import { TripDialog, type TripFormValues } from "@/components/TripDialog";
 import { TripHeader } from "@/components/TripHeader";
@@ -137,18 +138,14 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   const hashInitializedRef = useRef(false);
   const itineraryRef = useRef<HTMLElement>(null);
   const flashTimerRef = useRef<number | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(0);
   const activeTripIdRef = useRef<string | undefined>(undefined);
   activeTripIdRef.current = activeTrip?.id;
 
   const showToast = useCallback(
     (message: string, options?: { canUndo?: boolean; proposalMessageId?: string; tripId?: string }) => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      const id = Date.now();
-      setToast({ id, message, tripId: activeTripIdRef.current, ...options });
-      toastTimerRef.current = window.setTimeout(() => {
-        setToast((prev) => (prev?.id === id ? null : prev));
-      }, 4500);
+      toastSeqRef.current += 1;
+      setToast({ id: toastSeqRef.current, message, tripId: activeTripIdRef.current, ...options });
     },
     [],
   );
@@ -197,7 +194,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   useEffect(() => {
     return () => {
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -1134,56 +1130,31 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         onClose={() => setShareOpen(false)}
       />
 
-      <Modal
+      <ConfirmDialog
         open={Boolean(confirmState)}
         title={confirmState?.title || "확인"}
-        size="sm"
+        message={confirmState?.message || ""}
+        confirmLabel={confirmState?.confirmLabel || "확인"}
+        busy={confirmBusy}
         onClose={() => {
           if (!confirmBusy) setConfirmState(null);
         }}
-        footer={
-          <div className="modal-footer__end">
-            <button
-              type="button"
-              className="btn btn--ghost"
-              disabled={confirmBusy}
-              onClick={() => setConfirmState(null)}
-            >
-              취소
-            </button>
-            <button
-              type="button"
-              className="btn btn--danger"
-              disabled={confirmBusy}
-              onClick={() => void handleConfirmSubmit()}
-            >
-              {confirmBusy ? "처리 중..." : confirmState?.confirmLabel || "확인"}
-            </button>
-          </div>
-        }
-      >
-        <p style={{ margin: 0 }}>{confirmState?.message}</p>
-      </Modal>
+        onConfirm={handleConfirmSubmit}
+      />
 
-      {toast ? (
-        <div className="toast" role="status" aria-live="polite">
-          <span>{toast.message}</span>
-          {toast.canUndo && toast.tripId === activeTrip?.id && canEditTrip && canUndo &&
-          (!toast.proposalMessageId || toast.proposalMessageId === chat.undoableMessageId) ? (
-            <button
-              type="button"
-              className="toast__action"
-              disabled={busy || chat.chatActionPending}
-              onClick={() => {
-                setToast(null);
-                void handleUndo();
-              }}
-            >
-              되돌리기
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      <ToastHost
+        toast={toast}
+        showUndo={Boolean(
+          toast?.canUndo &&
+            toast.tripId === activeTrip?.id &&
+            canEditTrip &&
+            canUndo &&
+            (!toast.proposalMessageId || toast.proposalMessageId === chat.undoableMessageId),
+        )}
+        undoDisabled={busy || chat.chatActionPending}
+        onUndo={() => void handleUndo()}
+        onDismiss={() => setToast(null)}
+      />
     </>
   );
 }
