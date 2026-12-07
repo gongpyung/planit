@@ -211,6 +211,8 @@ a:focus-visible {
 .app-shell {
   min-height: 100vh;
   min-height: 100dvh;
+  container-type: inline-size;
+  container-name: app-shell;
 }
 
 .trip-header {

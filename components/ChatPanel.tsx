@@ -1,7 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import {
+  CHAT_PANEL_DEFAULT_WIDTH,
+  CHAT_PANEL_MAX_WIDTH_CAP,
+  CHAT_PANEL_MIN_WIDTH,
+} from "@/lib/chatPanelWidth";
 import { tripDisplayTitle } from "@/lib/format";
+import type { ChatPanelResizeHandleProps } from "@/lib/useChatPanelWidth";
 import type { ChatMessage, ChatThread, PatchProposal, Trip } from "@/lib/types";
 import { ActivityFeed } from "./ActivityFeed";
 import { ChatHistoryView } from "./ChatHistoryView";
@@ -16,6 +29,12 @@ export type ChatPanelProps = {
   open: boolean;
   trip: Trip | null;
   readOnly?: boolean;
+  width?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  resizable?: boolean;
+  isResizing?: boolean;
+  resizeHandleProps?: ChatPanelResizeHandleProps;
   threads: ChatThread[];
   activeThread: ChatThread | null;
   messages: ChatMessage[];
@@ -56,6 +75,12 @@ export function ChatPanel({
   open,
   trip,
   readOnly = false,
+  width = CHAT_PANEL_DEFAULT_WIDTH,
+  minWidth = CHAT_PANEL_MIN_WIDTH,
+  maxWidth = CHAT_PANEL_MAX_WIDTH_CAP,
+  resizable = false,
+  isResizing = false,
+  resizeHandleProps,
   threads,
   activeThread,
   messages,
@@ -265,7 +290,8 @@ export function ChatPanel({
       <aside
         ref={panelRef}
         tabIndex={-1}
-        className={`chat-panel${open ? " is-open" : ""}`}
+        className={`chat-panel${open ? " is-open" : ""}${isResizing ? " is-resizing" : ""}`}
+        style={{ "--chat-panel-width": `${width}px` } as CSSProperties}
         aria-label="AI 여행 어시스턴트"
         aria-hidden={!open}
         inert={!open}
@@ -281,6 +307,19 @@ export function ChatPanel({
           }
         }}
       >
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="AI 채팅 패널 너비 조절"
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
+          aria-valuenow={width}
+          aria-valuetext={`${width}px`}
+          tabIndex={open && resizable ? 0 : -1}
+          className="chat-panel__resize-handle"
+          title="드래그하여 너비 조절 (더블클릭으로 기본값 복원)"
+          {...resizeHandleProps}
+        />
         <div className="chat-panel__header">
           <div className="chat-panel__brand">
             {view === "history" ? (

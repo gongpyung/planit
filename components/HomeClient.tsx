@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChatPanel } from "@/components/ChatPanel";
 import { ChecklistView } from "@/components/ChecklistView";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -52,6 +52,7 @@ import type {
   TripTip,
 } from "@/lib/types";
 import { useAgentChat } from "@/lib/useAgentChat";
+import { useChatPanelWidth } from "@/lib/useChatPanelWidth";
 import {
   checklistCheckedKey,
   type InitialTripsState,
@@ -124,6 +125,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   );
   const [flashingStopIds, setFlashingStopIds] = useState<string[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
+  const chatPanelWidth = useChatPanelWidth();
   const [passcodeOpen, setPasscodeOpen] = useState(false);
   const [pendingUnlockAction, setPendingUnlockAction] = useState<"openChat" | null>(null);
   const [activeDialog, setActiveDialog] = useState<ActiveEditDialog>(null);
@@ -881,9 +883,16 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       ? activeTrip.days.find((d) => d.id === activeDialog.dayId)
       : undefined;
 
+  const chatWidthStyle = {
+    "--chat-panel-width": `${chatPanelWidth.width}px`,
+  } as CSSProperties;
+
   return (
     <>
-      <div className={`app-shell${effectiveChatOpen ? " chat-open" : ""}`}>
+      <div
+        className={`app-shell${effectiveChatOpen ? " chat-open" : ""}`}
+        style={chatWidthStyle}
+      >
         <TopUtilityBar
           trips={trips}
           activeTripId={activeTrip.id}
@@ -1024,6 +1033,12 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         open={effectiveChatOpen}
         trip={activeTrip}
         readOnly={isReadOnlyTrip}
+        width={chatPanelWidth.width}
+        minWidth={chatPanelWidth.bounds.min}
+        maxWidth={chatPanelWidth.bounds.max}
+        resizable={chatPanelWidth.bounds.resizable}
+        isResizing={chatPanelWidth.isResizing}
+        resizeHandleProps={chatPanelWidth.resizeHandleProps}
         threads={chat.threads}
         activeThread={chat.activeThread}
         messages={chat.messages}

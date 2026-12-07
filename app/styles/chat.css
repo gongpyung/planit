@@ -860,13 +860,70 @@ textarea:focus-visible {
 
 @media (min-width: 1280px) {
   .app-shell.chat-open {
-    padding-right: 400px;
+    padding-right: var(--chat-panel-width, 400px);
   }
 }
 
-@media (min-width: 1280px) and (max-width: 1460px) {
-  .app-shell.chat-open .planner {
-    grid-template-columns: 84px minmax(0, 1fr) minmax(300px, 360px);
+@media screen and (min-width: 1280px) {
+  @container app-shell (max-width: 1060px) {
+    .planner {
+      grid-template-columns: 84px minmax(0, 1fr) minmax(300px, 360px);
+    }
+
+    .utility-bar__inner {
+      flex-wrap: wrap;
+    }
+
+    .utility-bar__left {
+      width: 100%;
+    }
+
+    .utility-bar__right {
+      width: 100%;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .utility-bar__tools {
+      margin-right: auto;
+    }
+  }
+
+  @container app-shell (max-width: 860px) {
+    .trip-header__content {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hero-photo,
+    .hero-media {
+      min-height: 240px;
+    }
+
+    .planner {
+      grid-template-columns: 84px minmax(0, 1fr);
+    }
+
+    .map-panel {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .itinerary {
+      grid-column: 2;
+    }
+
+    .map-panel__inner {
+      position: relative;
+      top: auto;
+    }
+  }
+
+  @container app-shell (max-width: 720px) {
+    .flight-grid,
+    .tips-grid,
+    .tab-quick-links {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 
@@ -891,7 +948,7 @@ textarea:focus-visible {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  width: 400px;
+  width: var(--chat-panel-width, 400px);
   max-width: 100vw;
   border-left: 1px solid var(--line-soft);
   background: var(--surface);
@@ -905,6 +962,61 @@ textarea:focus-visible {
 
 .chat-panel.is-open {
   transform: translateX(0);
+}
+
+.chat-panel.is-resizing {
+  transition: none;
+}
+
+.chat-panel__resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  z-index: 4;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.chat-panel__resize-handle::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition:
+    background-color 0.14s var(--ease-out),
+    box-shadow 0.14s var(--ease-out);
+}
+
+.chat-panel__resize-handle:hover::after {
+  background: var(--line-strong);
+}
+
+.chat-panel__resize-handle:focus-visible::after {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.chat-panel.is-resizing .chat-panel__resize-handle::after {
+  background: var(--accent);
+}
+
+.chat-panel:not(.is-open) .chat-panel__resize-handle {
+  display: none;
+}
+
+body[data-chat-resizing="true"] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body[data-chat-resizing="true"] iframe {
+  pointer-events: none;
 }
 
 @media (min-width: 1280px) {
@@ -2384,26 +2496,6 @@ textarea:focus-visible {
 
 /* ---------- Responsive Overrides for v2 Chrome ---------- */
 
-@media (max-width: 1460px) {
-  .app-shell.chat-open .utility-bar__inner {
-    flex-wrap: wrap;
-  }
-
-  .app-shell.chat-open .utility-bar__left {
-    width: 100%;
-  }
-
-  .app-shell.chat-open .utility-bar__right {
-    width: 100%;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
-  .app-shell.chat-open .utility-bar__tools {
-    margin-right: auto;
-  }
-}
-
 @media (max-width: 1279px) {
   .planner {
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
@@ -2620,6 +2712,10 @@ textarea:focus-visible {
     border-left: 0;
   }
 
+  .chat-panel__resize-handle {
+    display: none;
+  }
+
   .chat-panel__header {
     padding: calc(8px + env(safe-area-inset-top)) 8px 8px 16px;
   }
@@ -2657,6 +2753,7 @@ textarea:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .app-shell,
   .chat-panel,
+  .chat-panel__resize-handle::after,
   .chat-panel__icon-btn,
   .chat-history__item,
   .chat-history__select,
@@ -2714,6 +2811,7 @@ textarea:focus-visible {
   .utility-more__menu,
   .chat-history__menu,
   .chat-panel,
+  .chat-panel__resize-handle,
   .chat-fab,
   .chat-backdrop,
   .modal-overlay,
