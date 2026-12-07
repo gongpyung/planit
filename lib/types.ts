@@ -220,10 +220,20 @@ export type PatchProposal = {
   status: "pending" | "applied" | "dismissed";
 };
 
+export type ChatThread = {
+  id: string;
+  tripId: string;
+  title: string;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type ChatRole = "user" | "assistant";
 
 export type ChatMessage = {
   id: string;
+  threadId?: string;
   role: ChatRole;
   content: string;
   steps?: AgentStep[];
