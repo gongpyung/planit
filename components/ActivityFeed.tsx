@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { AgentStep } from "@/lib/types";
 import { Icon, type IconName } from "./Icon";
 
@@ -29,15 +29,7 @@ export function ActivityFeed({
 }: ActivityFeedProps) {
   const activeStep = steps.find((step) => step.status === "running");
   const hasRunning = Boolean(activeStep);
-  const [expanded, setExpanded] = useState(hasRunning);
-  const prevRunningRef = useRef(hasRunning);
-
-  useEffect(() => {
-    if (prevRunningRef.current !== hasRunning) {
-      setExpanded(hasRunning);
-      prevRunningRef.current = hasRunning;
-    }
-  }, [hasRunning]);
+  const [expanded, setExpanded] = useState(false);
 
   if (steps.length === 0) return null;
 
