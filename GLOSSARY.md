@@ -23,3 +23,7 @@ _Avoid_: "event", "item" when **Stop** is meant
 **Manual order**:
 The authoritative sequence of **Stop** entries within a **Day**, controlled explicitly by user reordering or explicit placement and independent of each **Stop**'s free-text time label. Creating a **Stop** without an explicit position defaults to time-based placement, whereas editing a **Stop**'s time never re-sorts **Manual order**.
 _Avoid_: "auto-sort", "time sort"
+
+**Chat thread**:
+A named, resumable AI assistant conversation scoped to a single trip (UI copy: `대화`; history view: `대화 기록`). Starting a new **Chat thread** preserves earlier threads in history with an isolated AI context, and existing threads are removed only by explicit per-thread deletion.
+_Avoid_: "chat session", "conversation", "chat room"
