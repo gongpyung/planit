@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   Bed,
   Calendar,
+  Car,
   Check,
   ChevronDown,
   ChevronUp,
@@ -18,6 +19,7 @@ import {
   Download,
   Ellipsis,
   ExternalLink,
+  Footprints,
   GripVertical,
   History,
   LayoutGrid,
@@ -55,6 +57,7 @@ export type IconName =
   | "arrowUpRight"
   | "bed"
   | "calendar"
+  | "car"
   | "check"
   | "chevronDown"
   | "chevronUp"
@@ -67,6 +70,7 @@ export type IconName =
   | "download"
   | "edit"
   | "externalLink"
+  | "footprints"
   | "grip"
   | "history"
   | "layoutGrid"
@@ -101,6 +105,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   arrowUpRight: ArrowUpRight,
   bed: Bed,
   calendar: Calendar,
+  car: Car,
   check: Check,
   chevronDown: ChevronDown,
   chevronUp: ChevronUp,
@@ -113,6 +118,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   download: Download,
   edit: PenLine,
   externalLink: ExternalLink,
+  footprints: Footprints,
   grip: GripVertical,
   history: History,
   layoutGrid: LayoutGrid,

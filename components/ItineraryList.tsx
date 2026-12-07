@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment } from "react";
+import { DropdownMenu } from "radix-ui";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { StopSortList } from "./StopSortList";
@@ -8,8 +9,14 @@ import { monthDay, weekday } from "@/lib/format";
 import { LABELS, TRAVEL_MODE_LABELS } from "@/lib/labels";
 import { googleEmbedUrl, googleRouteUrl } from "@/lib/maps";
 import { TRAVEL_MODES, type Day, type Hotel, type Stop, type TravelMode } from "@/lib/types";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { StopDetails, tagClass } from "./MapPanel";
+
+const TRAVEL_MODE_ICONS: Record<TravelMode, IconName> = {
+  walking: "footprints",
+  transit: "train",
+  driving: "car",
+};
 
 export function visitedKey(dayId: string, stopId: string): string {
   return `${dayId}:${stopId}`;
@@ -108,22 +115,6 @@ export function ItineraryList({
 
               {isEditor ? (
                 <div className="day-tools">
-                  {onChangeTravelMode ? (
-                    <select
-                      className="day-mode-select"
-                      aria-label={`${dayIndex + 1}일 이동 수단`}
-                      value={day.travelMode}
-                      onChange={(event) =>
-                        onChangeTravelMode(day.id, event.target.value as TravelMode)
-                      }
-                    >
-                      {TRAVEL_MODES.map((mode) => (
-                        <option key={mode} value={mode}>
-                          {TRAVEL_MODE_LABELS[mode] ?? mode}
-                        </option>
-                      ))}
-                    </select>
-                  ) : null}
                   {onAddStop ? (
                     <button
                       type="button"
@@ -143,6 +134,61 @@ export function ItineraryList({
                     >
                       삭제
                     </button>
+                  ) : null}
+                  {onChangeTravelMode ? (
+                    <DropdownMenu.Root modal={false}>
+                      <DropdownMenu.Trigger asChild>
+                        <button
+                          type="button"
+                          className="day-tool-btn day-mode-trigger"
+                          aria-label={`${dayIndex + 1}일 이동 수단: ${TRAVEL_MODE_LABELS[day.travelMode] ?? day.travelMode}`}
+                          title="오늘 경로 이동 수단"
+                        >
+                          <Icon
+                            name={TRAVEL_MODE_ICONS[day.travelMode] ?? "route"}
+                            size={14}
+                            className="day-mode-trigger__icon"
+                          />
+                          <span className="day-mode-trigger__label">
+                            {TRAVEL_MODE_LABELS[day.travelMode] ?? day.travelMode}
+                          </span>
+                          <Icon name="chevronDown" size={14} className="day-mode-trigger__chevron" />
+                        </button>
+                      </DropdownMenu.Trigger>
+
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.Content
+                          className="utility-more__menu day-mode-menu"
+                          align="start"
+                          sideOffset={6}
+                          collisionPadding={12}
+                          aria-label={`${dayIndex + 1}일 이동 수단 선택`}
+                        >
+                          <DropdownMenu.RadioGroup
+                            value={day.travelMode}
+                            onValueChange={(value) => {
+                              if (value !== day.travelMode) {
+                                onChangeTravelMode(day.id, value as TravelMode);
+                              }
+                            }}
+                          >
+                            {TRAVEL_MODES.map((mode) => (
+                              <DropdownMenu.RadioItem
+                                key={mode}
+                                value={mode}
+                                className={`utility-more__item day-mode-menu__item${day.travelMode === mode ? " is-selected" : ""}`}
+                              >
+                                <Icon name={TRAVEL_MODE_ICONS[mode]} size={15} />
+                                <span>{TRAVEL_MODE_LABELS[mode] ?? mode}</span>
+                                <DropdownMenu.ItemIndicator className="day-mode-menu__check">
+                                  <Icon name="check" size={14} />
+                                </DropdownMenu.ItemIndicator>
+                              </DropdownMenu.RadioItem>
+                            ))}
+                          </DropdownMenu.RadioGroup>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
                   ) : null}
                   <a
                     className="route-link"

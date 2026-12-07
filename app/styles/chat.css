@@ -278,17 +278,43 @@ textarea:focus-visible {
   gap: var(--space-2);
 }
 
-.day-mode-select {
-  min-height: 44px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+.day-mode-trigger {
+  gap: 6px;
+  padding: 0 10px 0 var(--space-3);
+}
+
+.day-mode-trigger[data-state="open"] {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+}
+
+.day-mode-trigger__icon,
+.day-mode-trigger__chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.day-mode-trigger__chevron {
+  transition: transform 0.16s var(--ease-out);
+}
+
+.day-mode-trigger[data-state="open"] .day-mode-trigger__chevron {
+  transform: rotate(180deg);
+}
+
+.day-mode-menu {
+  min-width: 148px;
+}
+
+.day-mode-menu__item.is-selected {
   color: var(--ink);
-  font: inherit;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
+}
+
+.day-mode-menu__check {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--accent-ink);
 }
 
 .day-tool-btn {
@@ -2579,10 +2605,13 @@ body[data-chat-resizing="true"] iframe {
     gap: 8px;
   }
 
-  .day-mode-select,
   .day-tool-btn,
   .day-tools .route-link {
     padding: 0 var(--space-3);
+  }
+
+  .day-mode-trigger {
+    padding: 0 10px 0 var(--space-3);
   }
 
   .stop-row {
@@ -2607,8 +2636,7 @@ body[data-chat-resizing="true"] iframe {
   .form-field textarea,
   .chat-panel__input,
   .chat-history__rename-input,
-  .clarify-card__free input,
-  .day-mode-select {
+  .clarify-card__free input {
     font-size: 1rem;
   }
 
@@ -2766,6 +2794,7 @@ body[data-chat-resizing="true"] iframe {
   .tool-button,
   .utility-more__item,
   .day-tool-btn,
+  .day-mode-trigger__chevron,
   .stop-edit-btn,
   .theme-option,
   .btn,
