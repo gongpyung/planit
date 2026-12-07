@@ -44,43 +44,38 @@
   }
 
   .trip-header__content {
-    gap: var(--space-4);
-    padding: var(--space-4);
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-4) var(--space-3);
   }
 
   h1 {
     max-width: 100%;
     margin-bottom: var(--space-2);
-    font-size: 2rem;
+    font-size: 1.75rem;
   }
 
   .hotel {
-    margin-bottom: var(--space-3);
-    font-size: 0.92rem;
+    margin-bottom: var(--space-2);
+    font-size: 0.9rem;
   }
 
-  .trip-search {
-    align-self: stretch;
-    min-height: 44px;
-    padding: 4px var(--space-3);
-  }
-
-  .trip-search__mark {
-    width: 26px;
-    height: 26px;
+  .trip-summary-strip {
+    align-self: flex-start;
+    min-height: 32px;
+    padding: var(--space-1) var(--space-3);
   }
 
   .trip-summary {
     flex-wrap: wrap;
-    font-size: 0.85rem;
+    font-size: 0.84rem;
     white-space: normal;
   }
 
   .hero-photo,
   .hero-media,
   .skeleton--hero-media {
-    min-height: 156px;
-    max-height: 180px;
+    min-height: 136px;
+    max-height: 156px;
   }
 
   .page-skeleton .utility-bar__right {
@@ -90,17 +85,17 @@
 
   .skeleton--title {
     width: 78%;
-    height: 34px;
+    height: 32px;
     margin-bottom: var(--space-2);
   }
 
   .skeleton--hotel {
-    margin-bottom: var(--space-3);
+    margin-bottom: var(--space-2);
   }
 
   .skeleton--summary-pill {
-    width: 100%;
-    height: 44px;
+    width: 176px;
+    height: 32px;
   }
 
   .planner {
@@ -258,7 +253,7 @@
     color: var(--ink);
     cursor: pointer;
     font-size: 0.85rem;
-    font-weight: 800;
+    font-weight: 600;
   }
 
   .inline-map__frame {
@@ -302,12 +297,13 @@
 
   .trip-tabs__inner {
     gap: var(--space-1);
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-3);
   }
 
   .trip-tab {
-    padding: 0 var(--space-3);
-    font-size: 0.88rem;
+    gap: 4px;
+    padding: 0 var(--space-2);
+    font-size: 0.84rem;
   }
 
   .tab-stage {
@@ -383,11 +379,7 @@
 
 @media (max-width: 430px) {
   h1 {
-    font-size: 1.85rem;
-  }
-
-  .trip-search {
-    border-radius: 28px;
+    font-size: 1.75rem;
   }
 
   .trip-summary {
@@ -397,8 +389,8 @@
   .hero-photo,
   .hero-media,
   .skeleton--hero-media {
-    min-height: 144px;
-    max-height: 164px;
+    min-height: 132px;
+    max-height: 148px;
   }
 
   .section-heading h2,

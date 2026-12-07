@@ -82,7 +82,6 @@ export function MapPanel({ hotel, day, stop }: MapPanelProps) {
       <div className="map-panel__inner">
         <div className="map-toolbar">
           <div>
-            <p className="eyebrow">{LABELS.mapEyebrow}</p>
             <h2>{activeTitle}</h2>
           </div>
           {activeQuery ? (

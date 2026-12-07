@@ -197,7 +197,6 @@ export function ItineraryList({
                         >
                           <div className="inline-map__toolbar">
                             <div>
-                              <p className="eyebrow">{LABELS.mapEyebrow}</p>
                               <h4>{stop.name}</h4>
                             </div>
                             <button
@@ -297,7 +296,7 @@ function StopRow({
           aria-disabled={disabled || filtered}
           aria-label={`${stop.name} 순서 이동`}
         >
-          <Icon name="grip" size={18} />
+          <Icon name="grip" size={16} />
         </button>
       ) : null}
       <button
@@ -347,7 +346,7 @@ function StopRow({
           aria-pressed={isVisited}
           onClick={() => onToggleVisited(dayId, stop.id)}
         >
-          <span aria-hidden="true">✓</span>
+          <Icon name="check" size={16} />
         </button>
       </div>
     </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DayChips } from "@/components/CategoryFilter";
 import { ChatPanel } from "@/components/ChatPanel";
 import { ChecklistView } from "@/components/ChecklistView";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -948,7 +947,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
             <section ref={itineraryRef} className="itinerary" aria-label="세부 일정">
               <div className="section-heading">
                 <div>
-                  <p className="eyebrow">{LABELS.itineraryEyebrow}</p>
                   <h2>{LABELS.itineraryHeading}</h2>
                 </div>
                 {effectiveActiveDay !== "all" ? (
@@ -963,12 +961,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
                   </div>
                 ) : null}
               </div>
-
-              <DayChips
-                days={activeTrip.days}
-                activeDay={effectiveActiveDay}
-                onSelectDay={(dayId) => handleSelectDay(dayId, true)}
-              />
 
               <ItineraryList
                 days={activeTrip.days}

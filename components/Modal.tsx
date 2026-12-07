@@ -84,7 +84,7 @@ export function Modal({
             </Dialog.Title>
             <Dialog.Close asChild>
               <button type="button" className="modal-close" aria-label="닫기">
-                <Icon name="close" size={18} />
+                <Icon name="close" size={16} />
               </button>
             </Dialog.Close>
           </div>

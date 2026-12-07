@@ -131,7 +131,7 @@ export function ChatHistoryView({
         <div className="chat-history__empty">
           <h3 className="chat-empty__heading">아직 대화 기록이 없어요</h3>
           <p className="chat-empty__desc">
-            AI에게 여행 질문을 남기면 여기에 대화 기록이 차곡차곡 쌓여요
+            AI에게 여행 질문을 남기면 여기에 대화 기록이 쌓여요.
           </p>
           <button
             type="button"
@@ -139,7 +139,7 @@ export function ChatHistoryView({
             disabled={busy}
             onClick={onStartNewThread}
           >
-            <Icon name="edit" size={15} />
+            <Icon name="edit" size={16} />
             <span>새 대화 시작</span>
           </button>
         </div>
@@ -274,7 +274,7 @@ export function ChatHistoryView({
                           disabled={busy}
                           onSelect={() => beginRename(thread)}
                         >
-                          <Icon name="edit" size={15} />
+                          <Icon name="edit" size={16} />
                           <span>이름 변경</span>
                         </DropdownMenu.Item>
                         <DropdownMenu.Item
@@ -285,7 +285,7 @@ export function ChatHistoryView({
                             onRequestDeleteThread(thread);
                           }}
                         >
-                          <Icon name="trash" size={15} />
+                          <Icon name="trash" size={16} />
                           <span>삭제</span>
                         </DropdownMenu.Item>
                       </DropdownMenu.Content>

@@ -12,8 +12,11 @@
   --accent: #ff385c;
   --accent-dark: #e00b41;
   --accent-ink: var(--accent-dark);
+  --accent-fill: var(--accent-dark);
+  --accent-fill-hover: color-mix(in srgb, var(--accent-dark) 86%, var(--ink));
   --accent-soft: #fff0f3;
   --info: #006c9f;
+  --info-soft: #eef6fb;
   --success: #008a05;
   --success-soft: #eef8ef;
   --warning: #b35c00;
@@ -49,10 +52,14 @@
     0 12px 28px rgba(34, 34, 34, 0.1),
     0 24px 48px rgba(34, 34, 34, 0.08);
   --shadow-whisper: 0 2px 10px rgba(34, 34, 34, 0.03);
-  --radius-control: 999px;
-  --radius-card: 8px;
-  --radius-panel: 18px;
-  --radius-media: 20px;
+  --radius-xs: 6px;
+  --radius-inner: 8px;
+  --radius-control: 10px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+  --radius-media: 16px;
+  --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -114,8 +121,11 @@
     --line: #3a3a3a;
     --line-strong: #6b6b6b;
     --accent-ink: color-mix(in srgb, var(--accent) 55%, var(--ink));
+    --accent-fill: var(--accent-dark);
+    --accent-fill-hover: color-mix(in srgb, var(--accent-dark) 88%, var(--ink));
     --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
     --info: #5eb8e8;
+    --info-soft: color-mix(in srgb, var(--info) 16%, var(--surface));
     --route-fg: var(--info);
     --success: #5bc65f;
     --success-soft: color-mix(in srgb, var(--success) 16%, var(--surface));
@@ -170,9 +180,11 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  line-height: 1.5;
+    "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+    system-ui, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 a {
@@ -192,8 +204,8 @@ a {
 
 button:focus-visible,
 a:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .app-shell {
@@ -225,10 +237,10 @@ a:focus-visible {
 .eyebrow {
   margin: 0 0 var(--space-2);
   color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 800;
+  font-size: 0.84rem;
+  font-weight: 500;
   letter-spacing: 0;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 h1,
@@ -243,48 +255,29 @@ h1 {
   max-width: none;
   margin-bottom: var(--space-3);
   color: var(--ink);
-  font-size: 3rem;
-  line-height: 1.12;
-  letter-spacing: 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
 .hotel {
-  margin: 0 0 var(--space-5);
+  margin: 0 0 var(--space-4);
   color: var(--muted);
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: 0.95rem;
+  font-weight: 500;
 }
 
-.trip-search {
+.trip-summary-strip {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
   max-width: 100%;
-  min-height: 56px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  box-shadow: var(--shadow-subtle);
-}
-
-.trip-search__mark {
-  display: inline-grid;
-  width: 32px;
-  height: 32px;
-  margin-right: var(--space-2);
-  place-items: center;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.trip-search__mark::before {
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--on-accent);
-  border-radius: 50%;
-  content: "";
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-inner);
+  background: var(--surface-soft);
 }
 
 .trip-summary {
@@ -293,8 +286,9 @@ h1 {
   gap: var(--space-2);
   min-width: 0;
   color: var(--ink);
-  font-size: 0.9rem;
-  font-weight: 800;
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

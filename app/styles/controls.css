@@ -7,7 +7,7 @@
   gap: var(--space-1);
   padding: var(--space-1);
   border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
+  border-radius: 14px;
   background: var(--surface);
   box-shadow: var(--shadow-subtle);
   scrollbar-width: none;
@@ -28,12 +28,12 @@
   color: var(--muted);
   cursor: pointer;
   font-size: 0.85rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0;
   transition:
-    background-color 0.16s ease,
-    color 0.16s ease,
-    transform 0.16s ease;
+    background-color 0.16s var(--ease-out),
+    color 0.16s var(--ease-out),
+    transform 0.16s var(--ease-out);
 }
 
 .day-nav__button:hover {
@@ -42,7 +42,7 @@
 }
 
 .day-nav__button.is-active {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 
@@ -66,8 +66,9 @@
 .map-toolbar h2 {
   margin-bottom: 0;
   color: var(--ink);
-  font-size: 1.45rem;
-  line-height: 1.18;
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.24;
   letter-spacing: 0;
 }
 
@@ -86,14 +87,14 @@
   color: var(--ink);
   cursor: pointer;
   font-size: 0.85rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0;
   white-space: nowrap;
   transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease,
-    transform 0.16s ease;
+    background-color 0.16s var(--ease-out),
+    border-color 0.16s var(--ease-out),
+    color 0.16s var(--ease-out),
+    transform 0.16s var(--ease-out);
 }
 
 .compact-link:hover,
@@ -104,13 +105,13 @@
 
 .map-open-link,
 .map-actions .place-link:first-child {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 
 .map-open-link:hover,
 .map-actions .place-link:first-child:hover {
-  background: var(--accent-dark);
+  background: var(--accent-fill-hover);
 }
 
 .route-link,
@@ -137,17 +138,17 @@
   min-height: 44px;
   padding: 0 var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--muted);
   cursor: pointer;
   font-size: 0.84rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0;
   transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease;
+    background-color 0.16s var(--ease-out),
+    border-color 0.16s var(--ease-out),
+    color 0.16s var(--ease-out);
 }
 
 .category-filter__chip:hover {

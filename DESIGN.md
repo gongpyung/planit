@@ -21,39 +21,40 @@ Use neutrals first. Rausch is an accent for decisive active states and primary a
 | Fog | `#717171` | Secondary text |
 | Hairline | `#dddddd` | Borders and row dividers |
 | Ash | `#b0b0b0` | Disabled or quiet affordances |
-| Rausch | `#ff385c` | Active state, primary action, selected indicator |
-| Deep Rausch | `#e00b41` | Hover/focus pressed accent |
+| Rausch | `#ff385c` | Active borders, active stop indicator, non-text accent |
+| Deep Rausch | `#e00b41` | Hover/focus pressed accent and `--accent-fill` (≥4.5:1 contrast with white text) |
 | Blush | `#fff0f3` | Selected soft backgrounds |
-| Info Blue | `#006c9f` | Route and external-map links when not primary |
+| Info Blue | `#006c9f` | Route and external-map links when not primary, return flight accents |
+| Info Blue Soft | `#eef6fb` | Soft fill for return-flight labels and informational surfaces |
 | Status Green | `#008a05` | Completed/free positive state |
 | Status Green Soft | `#eef8ef` | Positive tag fill |
 | Status Amber | `#b35c00` | General tags and planning notes |
 | Status Amber Soft | `#fff5ea` | General tag fill |
 
-Legacy theme presets may remain available for old trips, but the default product theme is `airbnb`. New colors must be added here before use.
+Legacy theme presets may remain available for old trips, but the default product theme is `airbnb`. New colors must be added here before use. Primary accent-filled buttons and badges with `--on-accent` text use `--accent-fill` (`var(--accent-dark)`) and `--accent-fill-hover` so contrast reaches ≥4.5:1. Passive chrome stays quiet while content anchors stay crisp: `.day-number` uses `--ink`/`--on-ink`, `.stop-time` uses `--ink` at rest and `--accent-ink` on the active stop, repeating checklist `필수` badges use `--warning-soft`/`--warning`, and keyboard focus outlines use `2px solid var(--accent)`.
 
 Legacy preset accent values are intentionally preserved for old trips: harbour `#007c75`, `#005f5a`, `#eef7f4`, `#2f5f98`; sakura `#e8435a`, `#c33147`, `#ffefee`; ocean `#0891b2`, `#0e7490`, `#ecfeff`; forest `#16a34a`, `#15803d`, `#ecfdf5`; sunset `#ea580c`, `#c2410c`, `#fff7ed`; monochrome `#4b5563`, `#374151`, `#f3f4f6`.
 
 ## 3. Typography
 
-Use system fonts only:
+Use `Pretendard Variable` (dynamic subset) with Korean system-font fallbacks:
 
 ```css
-font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-  "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+  system-ui, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 ```
 
-Do not import proprietary typefaces. Keep letter spacing at `0`. Use clear hierarchy:
+Do not import proprietary typefaces. Keep letter spacing at `0` on all body, small, and panel text (including `ChatPanel`), reserving `-0.02em` / `-0.015em` only for large display headings (`h1`, `.chat-empty__heading`). Use global `word-break: keep-all; overflow-wrap: anywhere;` for Korean wrapping, 3 CJK weight tiers (`400`, `500/600`, `700` — avoid `800/900`), and `font-variant-numeric: tabular-nums` on times, durations, ratings, and counts. Use clear hierarchy:
 
-- Page title: 44-48px desktop, 34-36px mobile, 1.02 line-height.
-- Section title: 22-24px.
-- Card title/place name: 16-18px.
-- Body and notes: 14-15px.
-- Micro labels and chips: 12-13px, bold, never tiny.
+- Page title: 40px desktop (`2.5rem`), 28px mobile (`1.75rem`), 1.16 line-height, weight `700`.
+- Section title: 22-24px, weight `700`.
+- Card title/place name: 16-18px, weight `600`.
+- Body and notes: 14-15px, weight `400`.
+- Micro labels and chips: 12-13px, weight `500-600`, never tiny.
 
 ## 4. Spacing & Layout
 
-Use an 8px spacing system: `4`, `8`, `12`, `16`, `24`, `32`, `40`, `48`, `64`. Fine offsets such as `6`, `10`, `14`, `18`, and `20` are allowed only inside compact controls, photo radius, or optical alignment.
+Use a 4px/8px spacing system: `4`, `8`, `12`, `16`, `20`, `24`, `32`, `40`, `48`, `64`. Hierarchical radius tokens ensure clear visual separation between controls, cards, panels, and pills: `--radius-xs: 6px`, `--radius-inner: 8px`, `--radius-control: 10px` (action buttons, inputs, selects), `--radius-card: 12px` (cards, inner blocks `8px`), `--radius-panel: 16px` (panels, modals, menus, toasts), `--radius-media: 16px`, and `--radius-pill: 999px` (filter chips, status badges/tags, circular buttons, AI composer capsule).
 
 Desktop layout is a three-column planner: day controls, itinerary, sticky place/map panel. Tablet collapses the map under the header but keeps the sticky panel useful. Mobile hides the desktop map panel and uses inline maps under selected stops.
 
@@ -61,21 +62,19 @@ Fixed-format controls need stable dimensions: day buttons, chips, visited toggle
 
 ## 5. Components
 
-Trip chrome: white-canvas header with eyebrow, title, hotel line, search-like summary pill, and rounded destination photo. Primary text must never sit over the photo.
+Trip chrome: white-canvas header with destination/dates eyebrow, title, hotel line, non-interactive `.trip-summary-strip` (`36px` min-height, `--surface-soft` fill, `--radius-inner`), and rounded destination photo. Primary text must never sit over the photo. Redundant English uppercase eyebrows above Korean section headings are omitted.
 
-Summary pill: rounded border, small icon dot or CSS symbol, and short chips derived from `tripConfig.summaryChips`.
+Summary strip: quiet inline metadata strip with short chips (`3박 4일`, `31개 장소`, optional `지난 여행`) in `--ink` text over `--surface-soft`.
 
-Day navigation: segmented vertical rail on desktop, horizontal sticky rail on mobile. Active state uses Rausch sparingly with a low-ink inactive state.
+Day navigation: segmented vertical rail (`14px` radius, `10px` inner buttons) on desktop, horizontal sticky rail on mobile. Active state uses `--accent-fill` with `--on-accent` text.
 
-Day jump chips: horizontal pill strip (`1일`, `2일`, ...) at the top of the itinerary section with Hairline borders, Blush selected fill, Rausch border/text, and `aria-pressed` states to jump directly to a day's schedule.
+Day card: repeated itinerary unit with `12px` radius, Hairline border, white surface, compact header (with `--ink` / `--on-ink` `.day-number` badge), and row dividers. Do not add heavy shadows to repeated day cards.
 
-Day card: repeated itinerary unit with 8px radius, Hairline border, white surface, compact header, and row dividers. Do not add heavy shadows to repeated day cards.
+Stop row: time column (`--ink` at rest, `--accent-ink` when active, `tabular-nums`), place name, category chip, note, tags, and a 44px visited control. Active rows use a narrow Rausch indicator and Blush background.
 
-Stop row: time column, place name, category chip, note, tags, and a 44px visited control. Active rows use a narrow Rausch indicator and Blush background.
+Visited control: 44px circular button with Lucide `check` icon, visible focus, and pressed states. It must update `aria-pressed` and preserve `localStorage` behavior.
 
-Visited control: 44px circular or rounded-square button with visible focus and pressed states. It must update `aria-pressed` and preserve `localStorage` behavior.
-
-Place/map panel: sticky elevated panel with rounded media-safe radius, Hairline border, three-layer elevation, map iframe, selected place details, and external Google Maps actions.
+Place/map panel: sticky elevated panel with `16px` radius, Hairline border, three-layer elevation, map iframe, selected place details, and external Google Maps actions.
 
 Inline mobile map: inserted below the active stop, framed as a compact place panel with a clear close button and 44px targets.
 
@@ -83,9 +82,9 @@ Print: remove map/media/actions/filter chrome and leave a clean readable itinera
 
 ## 6. Motion & Interaction
 
-Use short transitions only: 120-180ms for color, border, transform, and shadow. Prefer subtle translate or background feedback over large animation. Respect `prefers-reduced-motion: reduce` by disabling transitions and smooth scrolling.
+Use a single easing curve (`--ease-out: cubic-bezier(0.22, 1, 0.36, 1)`) and short transitions (120-180ms for color, border, opacity, transform). Do not transition layout properties (`width`, `padding-right`) — e.g. progress bars animate via `transform: scaleX()` — and avoid hover `translateY` lifts or gradient text shimmer. Respect `prefers-reduced-motion: reduce` by disabling transitions, animations, and smooth scrolling.
 
-Focus states must be visible on all interactive controls. Hover cannot be the only signal. State changes must not shift layout.
+Focus states must be visible (`2px solid var(--accent)`) on all interactive controls. Hover cannot be the only signal. State changes must not shift layout.
 
 ## 7. Depth & Surface
 
@@ -103,25 +102,25 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
 
 ## 8. Multi-Trip, Auth & Pickle-Style AI Panel Extensions (v2)
 
-- **Top Utility Bar:** Single-row white bar (`#ffffff`, bottom `1px solid #dddddd` Hairline) above the hero header holding trip switcher pills (`🇯🇵 삿포로 (26.12)`, `🇦🇺 시드니 (26.05)`), `+ 새 여행`, editor tools (`편집`, `복제`, `삭제`, `공유`, `되돌리기`), `🔒 편집 모드` / `🔓 편집 중`, and `AI 채팅` toggle. Never overlay utility buttons on top of the destination photo.
-- **Modals & Toast:** White `#ffffff` surface, `14px` radius, three-layer Ink shadow stack (`rgba(34, 34, 34, ...)`), `1px solid #dddddd` footer divider. Standard modals use `radix-ui` `Dialog` (`Escape` and backdrop dismiss); destructive delete confirmations use `radix-ui` `AlertDialog` (backdrop dismiss disabled, initial focus on `취소`); notifications use `radix-ui` `Toast` (hover/focus auto-dismiss pause, downward swipe dismiss).
-- **Right AI Agent Panel (`≥1280px` docked `400px` wide; `<1280px` slide-over drawer + `46px` FAB):**
-  - **Seamless Header (`52px` min-height):** Translucent white (`var(--surface-glass)`, `backdrop-filter: blur(12px)`) with no bottom divider line, displaying the active **Chat thread** title (falling back to the active trip title on an empty draft, or `AI 어시스턴트`) at `15px` `font-weight: 600` (`-0.02em` optical tracking scoped to the AI chat panel, single-line ellipsis) and three `44×44px` circular ghost icon actions (`history` for thread list, `edit` for new thread, `close` for collapse) with `aria-label` and `title`. Both `history` and `edit` disable while streaming.
+- **Top Utility Bar:** Single-row white bar (`#ffffff`, bottom `1px solid #dddddd` Hairline) above the hero header holding trip switcher pills (`🇯🇵 삿포로 (26.12)`, `🇦🇺 시드니 (26.05)`), `+ 새 여행`, editor tools (`편집`, `복제`, `삭제`, `공유`, `되돌리기`), Lucide `lock`/`unlock` edit-mode button (`편집 모드` / `편집 중`), and `AI 채팅` toggle (`messageSquare` icon). Never overlay utility buttons on top of the destination photo.
+- **Modals & Toast:** White `#ffffff` surface, `16px` radius, three-layer Ink shadow stack (`rgba(34, 34, 34, ...)`), `1px solid #dddddd` footer divider. Standard modals use `radix-ui` `Dialog` (`Escape` and backdrop dismiss); destructive delete confirmations use `radix-ui` `AlertDialog` (backdrop dismiss disabled, initial focus on `취소`); notifications use `radix-ui` `Toast` (hover/focus auto-dismiss pause, downward swipe dismiss).
+- **Right AI Agent Panel (`≥1280px` docked `400px` wide; `<1280px` slide-over drawer + `48px` FAB):**
+  - **Seamless Header (`52px` min-height):** Translucent white (`var(--surface-glass)`, `backdrop-filter: blur(12px)`) with no bottom divider line, displaying the active **Chat thread** title (falling back to the active trip title on an empty draft, or `AI 어시스턴트`) at `15px` `font-weight: 600` (`letter-spacing: 0`, single-line ellipsis) and three `44×44px` circular ghost icon actions (`history` for thread list, `edit` for new thread, `close` for collapse) with `aria-label` and `title`. Both `history` and `edit` disable while streaming.
   - **In-Panel Chat History View (`대화 기록`):** Clicking `history` swaps the `ChatPanel` body in place (no nested modal) to a trip-scoped **Chat thread** list ordered by latest activity, replacing the header left side with a `44×44px` `arrowLeft` back button + `대화 기록` title and hiding the composer. Each `.chat-history__item` row shows a 2-line clamped title, relative/date timestamp, message count, active-thread highlight (`var(--surface-soft)` with `var(--accent)` accent bar/badge), and a `44×44px` `⋯` `radix-ui` `DropdownMenu` (`.chat-history__menu`, popper `z-index: 70`) containing `이름 변경` and danger `삭제`. Choosing `이름 변경` switches the row into an inline `<input>` (`16px` on `≤720px` mobile to prevent iOS Safari zoom) with `Enter`/confirm save and `Escape`/cancel restore; choosing `삭제` opens `ConfirmDialog` (`AlertDialog`, `z-index: 80/81`). Loading uses `ChatHistorySkeleton`.
-  - **Minimalist Empty State:** Centered heading (`무엇을 도와드릴까요?`, `22px`, `font-weight: 600`), quiet 1-line subtitle (`장소 검증부터 동선 정리까지 바로 반영해 드려요`), and centered wrapping borderless Cloud (`#f2f2f2`) pill chips (`min-height: 44px`, `999px` radius, compact icon + short label).
-  - **Borderless Prose & Soft Neutral User Pill:** Right-aligned borderless soft neutral user pill (`#f2f2f2` Cloud fill, `22px` radius, `11px 16px` padding, `max-width: 82%`, `font-weight: 400`, `#222222` Ink text); borderless assistant Markdown prose (`15px`, `1.7` line-height, `-0.015em` tracking, calibrated `400/600` weights, borderless soft inline code, editorial underlined links, optional streaming caret) while preserving `pre-wrap` for user pills.
-  - **Quiet Inline Activity & Overlapping-Dot Source Pill (`ActivityFeed` & `PlaceCardView`):** Default-collapsed borderless quiet inline `ActivityFeed` disclosure (`min-height: 44px`, muted medium label, live Rausch dot + shimmer while running, completion summary `조사 N단계 완료 · 출처 M건`, rotating chevron). Default-collapsed `PlaceCardView` renders as a borderless soft Cloud (`#f2f2f2`) pill (`min-height: 44px`, `999px` radius) with overlapping provider dots (`N` green, `G` blue, `P` Rausch) and summary text (`검증된 장소 N곳 · 출처 M건`). When expanded, `.refs-drawer__body` displays borderless flat Soft Cloud (`#f7f7f7`) `16px`-radius place cards (name, rating, concise hours/address, `44×44px` tap-target circular white `↗` map link) and matching borderless flat `#f7f7f7` horizontal `.source-card` tiles (`16px` radius, `12px 14px` padding, `min-height: 68px`) using fluid `flex: 1 0 152px` sizing so 1–2 sources align edge-to-edge with `.place-card` and 3+ sources scroll horizontally at `≥152px` per card.
-  - **Monochrome-First HITL Cards (`ClarificationCard` & `ProposalCard`):** `18px` radius, `1px solid rgba(34, 34, 34, 0.08)`, whisper shadow (`0 2px 10px rgba(34, 34, 34, 0.03)`). `ClarificationCard` uses borderless Cloud (`#f2f2f2`) pill options (`44px` min-height) and soft capsule free-text input. `ProposalCard` displays summary, Soft Cloud (`#f7f7f7`) grouped op rows with `20px` circular diff badges (`+`, `~`, `-`, `↕`), solid Ink `#222222` full-pill `[일정에 적용하기]` CTA (`44px` min-height), and borderless text `[건너뛰기]`. Applied state renders `✓ 일정에 반영됨 · [되돌리기]` and briefly highlights touched itinerary rows in Blush `#fff0f3`.
-  - **Floating Capsule Composer & Stop Action:** Soft bottom fade over a single borderless Cloud (`#f2f2f2`) capsule (`26px` radius, `:has(.chat-panel__input:focus-visible)` accessible keyboard focus ring) containing a borderless auto-growing `textarea` (`44px`–`140px`, placeholder `"무엇이든 물어보세요"`) and a `44×44px` touch-target action button housing a `36px` circular Ink `#222222` (`arrowUp` / `stop`) pill (disabled state `#d4d4d8` with white icon).
+  - **Minimalist Empty State:** Centered heading (`무엇을 도와드릴까요?`, `22px`, `font-weight: 600`), quiet 1-line subtitle (`장소 검증부터 동선 정리까지 일정에 바로 반영해 드려요.`), and centered wrapping borderless Cloud (`#f2f2f2`) pill chips (`min-height: 44px`, `999px` radius, compact icon + short label).
+  - **Borderless Prose & Soft Neutral User Pill:** Right-aligned borderless soft neutral user pill (`#f2f2f2` Cloud fill, `16px` radius, `12px 16px` padding, `max-width: 82%`, `font-weight: 400`, `#222222` Ink text); borderless assistant Markdown prose (`15px`, `1.7` line-height, `letter-spacing: 0`, calibrated `400/600` weights, borderless soft inline code, editorial underlined links, optional streaming caret) while preserving `pre-wrap` for user pills.
+  - **Quiet Inline Activity & Overlapping-Dot Source Pill (`ActivityFeed` & `PlaceCardView`):** Default-collapsed borderless quiet inline `ActivityFeed` disclosure (`min-height: 44px`, muted medium label, live Rausch dot pulsing via opacity only while running, completion summary `조사 N단계 완료 · 출처 M건`, rotating chevron; fallback step icon `compass`). Default-collapsed `PlaceCardView` renders as a borderless soft Cloud (`#f2f2f2`) pill (`min-height: 44px`, `999px` radius) with overlapping provider dots (`N` green, `G` blue, `P` Rausch) and summary text (`검증된 장소 N곳 · 출처 M건`). When expanded, `.refs-drawer__body` displays borderless flat Soft Cloud (`#f7f7f7`) `12px`-radius place cards (name, rating in `tabular-nums`, concise hours/address, `44×44px` tap-target circular white `↗` map link) and matching borderless flat `#f7f7f7` horizontal `.source-card` tiles (`12px` radius, `12px 16px` padding, `min-height: 68px`) using fluid `flex: 1 0 152px` sizing so 1–2 sources align edge-to-edge with `.place-card` and 3+ sources scroll horizontally at `≥152px` per card.
+  - **Monochrome-First HITL Cards (`ClarificationCard` & `ProposalCard`):** `16px` radius, `1px solid rgba(34, 34, 34, 0.08)`, whisper shadow (`0 2px 10px rgba(34, 34, 34, 0.03)`). `ClarificationCard` uses borderless Cloud (`#f2f2f2`) pill options (`44px` min-height) and soft capsule free-text input. `ProposalCard` displays summary, Soft Cloud (`#f7f7f7`) grouped op rows (`8px` radius) with `20px` circular diff badges (`+`, `~`, `-`, `↕`), solid Ink `#222222` `[일정에 적용하기]` CTA (`10px` radius, `44px` min-height), and borderless text `[건너뛰기]`. Applied state renders Lucide `check` `일정에 반영됨 · [되돌리기]` and briefly highlights touched itinerary rows in Blush `#fff0f3`.
+  - **Floating Capsule Composer & Stop Action:** Soft bottom fade over a single borderless Cloud (`#f2f2f2`) capsule (`24px` radius, `:has(.chat-panel__input:focus-visible)` accessible keyboard focus ring) containing a borderless auto-growing `textarea` (`44px`–`140px`, placeholder `"일정이나 장소에 대해 물어보세요"`) and a `44×44px` touch-target action button housing a `36px` circular Ink `#222222` (`arrowUp` / `stop`) pill (disabled state `#d4d4d8` with white icon).
 - **Breakpoints:** Desktop `≥1280px` (docked AI panel pushes `.app-shell`; `1280px–1460px` narrows map column and wraps utility bar when chat is open), Narrow Desktop `1181px–1279px` (3-column planner + slide-over AI drawer), Tablet `721px–1180px` (stacked `.map-panel` above `.itinerary` per `app/styles/responsive.css` + slide-over AI drawer; utility bar wraps `≤1024px`), Mobile `≤720px` (inline stop map + full-width AI drawer; `≤430px` compact scaling).
 - **Mobile (`≤720px`) Ergonomics & Layout Contract:**
   - **Viewport & Safe Area:** `viewportFit: "cover"`, dynamic viewport units (`100dvh` with `100vh` fallback) on `.app-shell`, `.chat-panel`, and `.modal-panel`, plus `env(safe-area-inset-*)` padding on fixed bars, FAB, toasts, and sheet footers. Form controls (`input`, `select`, `textarea`) render at `16px` (`1rem`) on mobile to prevent iOS Safari focus zoom, and `.itinerary` / `.day-card` / `.stop-row` carry `scroll-margin-top` so day jumps and deep links clear the sticky day rail.
-  - **Mobile Top Utility Bar:** Remains single-row (`trip switcher` + `lock/unlock` + `⋯` editor overflow menu). Editor actions (`새 여행`, `편집`, `복제`, `공유`, `되돌리기`, `삭제`) collapse into the `⋯` popover menu (`44px` menu items) on `≤720px`, and the redundant top-bar `AI 채팅` button hides in favor of the `46px` `.chat-fab` (with `.toast` anchored above the FAB at `<1280px`).
-  - **Mobile Sticky Day Nav & Hero:** `.trip-header` uses compact vertical spacing (`156px–180px` hero media, `44px` summary pill). `.day-nav` docks edge-to-edge (`top: 0`, hairline bottom divider, frosted white background) and auto-centers the active day pill; duplicate `.category-filter` (`DayChips`) is hidden on `≤720px` while preserved on `>720px`.
+  - **Mobile Top Utility Bar:** Remains single-row (`trip switcher` with right-edge overflow fade + `lock/unlock` + `⋯` editor overflow menu). Editor actions (`새 여행`, `편집`, `복제`, `공유`, `되돌리기`, `삭제`) collapse into the `⋯` popover menu (`44px` menu items) on `≤720px`, and the redundant top-bar `AI 채팅` button hides in favor of the `48px` `.chat-fab` (with `.toast` anchored above the FAB at `<1280px`).
+  - **Mobile Sticky Day Nav & Hero:** `.trip-header` uses compact vertical spacing (`136px–156px` hero media, `36px` summary strip). `.day-nav` docks edge-to-edge (`top: 0`, hairline bottom divider, frosted white background) and auto-centers the active day pill.
   - **Mobile Stop Row & Inline Map:** `.stop-card` stacks time/category above the place title/note so full text width is preserved, while editor `.stop-side` buttons (`수정`, `체크`) stack vertically (`≥44px` targets). Tapping an already-open stop toggles its inline map closed; `.inline-map__frame` uses a `220px` height with a 2-column `.map-actions` grid (`Google Maps` primary full-width CTA above `호텔에서 길찾기` / `오늘 동선`).
-  - **Mobile Bottom-Sheet Modals & AI Drawer:** Modals (`Modal`, `StopDialog`, `TripDialog`, `ShareModal`, `PasscodeModal`) dock to the bottom on `≤720px` (`18px 18px 0 0` radius, `92dvh` max height, centered grab handle, safe-area wrapped footer). Mobile AI drawer locks body scroll while open (`<1280px`), uses `overscroll-behavior: contain`, and avoids auto-focusing the composer on coarse-pointer touch devices.
+  - **Mobile Bottom-Sheet Modals & AI Drawer:** Modals (`Modal`, `StopDialog`, `TripDialog`, `ShareModal`, `PasscodeModal`) dock to the bottom on `≤720px` (`16px 16px 0 0` radius, `92dvh` max height, centered grab handle, safe-area wrapped footer). Mobile AI drawer locks body scroll while open (`<1280px`), uses `overscroll-behavior: contain`, and avoids auto-focusing the composer on coarse-pointer touch devices.
 
-- **Loading Skeleton (`PageSkeleton`, `ChatSkeleton`, `ShareListSkeleton`):** Initial/streaming route loads (`app/loading.tsx`, `app/share/[token]/loading.tsx`, and client retry fallback) render a 1:1 layout-matched `PageSkeleton` reusing `.utility-bar` (optional via `showUtilityBar`), `.trip-header__content` + `.hero-photo`, and the `.planner` grid (`.day-nav`, `.itinerary` with `.section-heading` / `.category-filter` / `.day-card` `.stop-row` placeholders, and `.map-panel`), so responsive breakpoints (`≤1180px`, `≤720px`, `≤430px`) match the live page and minimize layout shift. `ChatPanel` (`ChatSkeleton`: right-aligned user pill + left-aligned prose lines) and `ShareModal` (`ShareListSkeleton`: `.share-list` / `.share-item` rows) use matching inline skeletons instead of `"불러오는 중..."` text. All skeletons use Cloud (`#f2f2f2`, `var(--surface-muted)`) and Soft Cloud (`#f7f7f7`, `var(--surface-soft)`) `1.4s` shimmer, disable animation under `prefers-reduced-motion: reduce`, hide under `@media print`, and expose `role="status"`, `aria-live="polite"`, and a Korean `aria-label` (with decorative shapes marked `aria-hidden="true"`).
+- **Loading Skeleton (`PageSkeleton`, `ChatSkeleton`, `ShareListSkeleton`):** Initial/streaming route loads (`app/loading.tsx`, `app/share/[token]/loading.tsx`, and client retry fallback) render a 1:1 layout-matched `PageSkeleton` reusing `.utility-bar` (optional via `showUtilityBar`), `.trip-header__content` + `.hero-photo`, and the `.planner` grid (`.day-nav`, `.itinerary` with `.section-heading` / `.day-card` `.stop-row` placeholders, and `.map-panel`), so responsive breakpoints (`≤1180px`, `≤720px`, `≤430px`) match the live page and minimize layout shift. `ChatPanel` (`ChatSkeleton`: right-aligned user pill + left-aligned prose lines) and `ShareModal` (`ShareListSkeleton`: `.share-list` / `.share-item` rows) use matching inline skeletons instead of `"불러오는 중..."` text. All skeletons use Cloud (`#f2f2f2`, `var(--surface-muted)`) and Soft Cloud (`#f7f7f7`, `var(--surface-soft)`) `1.4s` shimmer, disable animation under `prefers-reduced-motion: reduce`, hide under `@media print`, and expose `role="status"`, `aria-live="polite"`, and a Korean `aria-label` (with decorative shapes marked `aria-hidden="true"`).
 
 ## 9. Color Mode (Light / Dark)
 
@@ -130,7 +129,7 @@ Color mode is independent of the trip theme preset. `data-theme` picks the accen
 - **Control:** `ColorModeButton`, a 44px icon-only `tool-button` cycling `system` → `light` → `dark`. Icons: monitor (system), sun (light), moon (dark). `aria-label` and `title` read `테마: <현재> — 누르면 <다음>`. It is the last child of `.utility-bar__right` and also appears in `.shared-toolbar` above the header on the read-only share page. Hidden in print.
 - **Persistence:** `localStorage["planit:color-mode"]` holds `light` or `dark`; no key means `system`. An inline `<head>` script sets `data-color-mode` before first paint. In `system` mode the OS preference is followed live; other tabs sync via the `storage` event.
 - **Print:** Always light. All dark overrides live inside `@media screen`.
-- **Accents:** `--accent` and `--accent-dark` keep each preset's value. Exception: with `monochrome` in dark mode, `--accent` is `#9ca3af`, `--accent-dark` is `#d1d5db`, and `--on-accent` is `#121212` because `#4b5563` is unreadable on a dark surface and white text is unreadable on `#9ca3af`/`#d1d5db`. `--accent-ink` is used for accent text on `--surface` and `--accent-soft`, while `--accent-dark` remains the hover fill under `--on-accent`.
+- **Accents:** `--accent` and `--accent-dark` keep each preset's value. `--accent-fill` resolves to `var(--accent-dark)` for ≥4.5:1 contrast with `--on-accent` text on accent-filled buttons/pills, with `--accent-fill-hover` for hover states. Exception: with `monochrome` in dark mode, `--accent` is `#9ca3af`, `--accent-dark` is `#d1d5db`, and `--on-accent` is `#121212` because `#4b5563` is unreadable on a dark surface and white text is unreadable on `#9ca3af`/`#d1d5db`. `--accent-ink` is used for accent text on `--surface` and `--accent-soft`, while `--accent-dark` remains the hover fill under `--on-accent`.
 - **Soft fills:** In dark mode `--accent-soft`, `--success-soft`, and `--warning-soft` are `color-mix(in srgb, <color> 16%, var(--surface))` so every preset gets a matching tint.
 - **Maps:** Google Maps iframes are not recolored. Only their borders and placeholders use tokens.
 - **Hero photo:** `filter: brightness(0.85)` in dark. Primary text never sits on the photo.
@@ -147,7 +146,10 @@ Color mode is independent of the trip theme preset. `data-theme` picks the accen
 | `--line` | `#dddddd` | `#3a3a3a` | Borders, dividers |
 | `--line-strong` | `#b0b0b0` | `#6b6b6b` | Disabled, quiet affordances |
 | `--accent-ink` | `var(--accent-dark)` | `color-mix(in srgb, var(--accent) 55%, var(--ink))` | Accent text on surface/soft fills |
+| `--accent-fill` | `var(--accent-dark)` | `var(--accent-dark)` | Contrast-safe fill under `--on-accent` text |
+| `--accent-fill-hover` | `color-mix(in srgb, var(--accent-dark) 86%, var(--ink))` | `color-mix(in srgb, var(--accent-dark) 88%, var(--ink))` | Hover fill for `--accent-fill` controls |
 | `--info` | `#006c9f` | `#5eb8e8` | Route and external-map links |
+| `--info-soft` | `#eef6fb` | `color-mix(in srgb, var(--info) 16%, var(--surface))` | Soft fill for return-flight labels |
 | `--route-fg` | `var(--info)` | `var(--info)` | Route and external-map links (resets `harbour`'s `#2f5f98` in dark) |
 | `--success` | `#008a05` | `#5bc65f` | Completed/free state |
 | `--warning` | `#b35c00` | `#f0a04b` | Tags, planning notes |
@@ -172,34 +174,34 @@ All v3 companion stylesheets (`app/styles/tabs.css` and extensions in `responsiv
 
 - **Header D-Day Badge (`.trip-title-row`, `.dday-badge`):**
   - Rendered inline beside `<h1>` inside `.trip-title-row` (`display: flex`, `flex-wrap: wrap`, `align-items: center`, `gap: 12px`, `margin-bottom: 12px` desktop / `8px` mobile; `.trip-title-row h1 { margin-bottom: 0; }`).
-  - Pill geometry: `min-height: 30px`, `padding: 0 12px`, `border-radius: 999px` (`--radius-control`), `font-size: 0.84rem`, `font-weight: 800`, `white-space: nowrap`.
+  - Pill geometry: `min-height: 28px`, `padding: 0 12px`, `border-radius: 999px` (`--radius-pill`), `font-size: 0.82rem`, `font-weight: 600`, `font-variant-numeric: tabular-nums`, `white-space: nowrap`.
   - Semantic tones computed in KST (`Asia/Seoul`):
     - Upcoming (`.is-upcoming`, `D-N`): `--accent-soft` fill, `--accent-ink` text, subtle `--accent` mix border.
-    - Departure day (`.is-today`, `D-Day`): `--accent` fill, `--on-accent` text.
+    - Departure day (`.is-today`, `D-Day`): `--accent-fill` fill, `--on-accent` text.
     - Ongoing (`.is-ongoing`, `여행 N일차`): `--success-soft` fill, `--success` text, subtle `--success` mix border.
   - Omitted on past or undated trips (`null`) and hidden in `@media print`.
 - **Trip Tabs Bar (`.trip-tabs`, `.trip-tabs__inner`, `.trip-tab`, `.trip-tab__meta`):**
   - Full-width `--surface` bar directly beneath `.trip-header` with a `1px solid var(--line)` bottom divider and `min-height: 48px`.
-  - `.trip-tabs__inner` aligns to `min(1440px, 100%)` with `32px` (`var(--space-6)`) horizontal padding (`16px` and horizontal scrolling on `≤720px`).
+  - `.trip-tabs__inner` aligns to `min(1440px, 100%)` with `32px` (`var(--space-6)`) horizontal padding (`12px` padding and compact `8px` tab padding on `≤720px` so all 4 tabs fit at `390px`).
   - 4 tabs (`role="tablist"`, `role="tab"`, `aria-selected`, roving `tabIndex`, Left/Right/Home/End keyboard navigation): `요약` (`summary`), `일정` (`itinerary`), `팁` (`tips`), `체크리스트` (`checklist`).
-  - Each `.trip-tab` (`min-height: 48px`, `16px` inline SVG icon, `0.94rem` `font-weight: 800`, inset focus ring so horizontal overflow never clips focus) highlights `.is-active` with a `2px` bottom `--accent` border and `--accent-ink` text.
+  - Each `.trip-tab` (`min-height: 48px`, `16px` inline SVG icon, `0.94rem` `font-weight: 600`, inset focus ring so horizontal overflow never clips focus) highlights `.is-active` with a `2px` bottom `--accent` border and `--accent-ink` text.
   - `체크리스트` displays a compact `.trip-tab__meta` (`done/total`) pill when `total > 0` (`--surface-muted` / `--muted` inactive; `--accent-soft` / `--accent-ink` active).
   - Hidden in `@media print`. `PageSkeleton` includes a matching `.trip-tabs` skeleton strip (`.trip-tabs__skeleton` + `.skeleton--tab` pills) between `.trip-header` and `.planner`.
 - **Companion Tab Stage (`.tab-stage`):**
-  - Centered single-column workspace (`width: min(1120px, 100%)`, `margin: 0 auto`, `padding: 32px 32px 48px` (`var(--space-6)` horizontal) desktop; `16px 16px calc(88px + env(safe-area-inset-bottom))` at `≤720px`) used by `요약`, `팁`, and `체크리스트` without the desktop map panel. `일정` keeps the existing 3-column `.planner` layout.
-  - Shared helpers: `.tab-section` (`gap: 16px`), `.tab-empty` (dashed `--line` border on `--surface-soft`), and `.card-edit-btn` (`min-width: 44px`, `min-height: 44px` circular/pill ghost edit trigger, hidden in `@media print`).
+  - Left-axis aligned workspace (`width: min(1440px, 100%)`, `margin: 0 auto`, `padding: 32px 32px 48px` (`var(--space-6)` horizontal) desktop; `.tab-section { max-width: 1080px; }` for comfortable line lengths aligned to `.trip-header` / `.trip-tabs`; `16px 16px calc(88px + env(safe-area-inset-bottom))` at `≤720px`) used by `요약`, `팁`, and `체크리스트` without the desktop map panel. `일정` keeps the existing 3-column `.planner` layout.
+  - Shared helpers: `.tab-section` (`gap: 16px`), `.tab-empty` (dashed `--line` border on `--surface-soft`), and `.card-edit-btn` (`min-width: 44px`, `min-height: 44px` `10px`-radius ghost edit trigger, hidden in `@media print`).
 - **Summary View Cards (`.flight-grid`, `.flight-card`, `.flight-route`, `.hotel-summary-card`, `.transport-list`, `.transport-card`, `.tab-quick-links`):**
-  - **Flights:** 2-column `.flight-grid` on desktop (single column at `≤720px`). Each flat `--surface` `.flight-card` (`1px solid var(--line)`, `8px` radius) holds a header (accent label pill, airline/flight number, date, edit trigger), a `.flight-route` strip (`--surface-soft` background with departure/arrival times in `tabular-nums`, airport names, and centered duration/plane arrow), terminal pill, and note.
-  - **Stay:** `.hotel-summary-card` reads directly from `trip.hotel` (`displayName`/`name`, `address`, `note`) with a Google Maps external link and editor `수정` trigger; stacks vertically at `≤720px`.
-  - **Transport & Key Info:** `.transport-card` items display title, subtitle, `--accent-soft` / `--accent-ink` badge pill, `--surface-soft` tags, bullet list, safe external link, and edit trigger.
-  - **Quick Links:** 2-column `.tab-quick-links` strip (single column at `≤720px`) with `44px+` tactile `.tab-quick-link` jump buttons to `일정표 보기` and `출발 전 체크리스트`; hidden in `@media print`.
+  - **Flights:** 2-column `.flight-grid` on desktop (single column at `≤720px`). Each flat `--surface` `.flight-card` (`1px solid var(--line)`, `12px` radius) holds a header (outbound label pill in `--accent-soft` / `--accent-ink`, return `.is-return` label pill in `--info-soft` / `--info`, airline/flight number, date, edit trigger), a `.flight-route` strip (`8px` radius, `--surface-soft` background with departure/arrival times in `tabular-nums`, airport names, and centered duration/plane arrow flanked by subtle dashed `.flight-route__track` lines tinted by direction), terminal pill, and note.
+  - **Stay:** `.hotel-summary-card` (`12px` radius) reads directly from `trip.hotel` (`displayName`/`name`, `address`, `note`) with a `36px` `--accent-soft` / `--accent-ink` `8px`-radius bed icon box, Google Maps external link, and editor `수정` trigger; stacks vertically at `≤720px`.
+  - **Transport & Key Info:** `.transport-card` items (`12px` radius) display `--info` `.transport-card__icon`, title, subtitle, `--accent-soft` / `--accent-ink` badge pill, `--surface-soft` tags, bullet list, safe external link, and edit trigger.
+  - **Quick Links:** 2-column `.tab-quick-links` strip (single column at `≤720px`) with `44px+` tactile `12px`-radius `.tab-quick-link` jump buttons (`36px` `8px`-radius semantic icon box: `--accent-soft`/`--accent-ink` `.is-itinerary` and `--success-soft`/`--success` `.is-checklist`) to `일정표 보기` and `출발 전 체크리스트`; hidden in `@media print`.
 - **Tips View Cards (`.tips-filter`, `.tips-grid`, `.tip-card`, `.tip-badge`):**
-  - **Filter Bar:** Uses dedicated `.tips-filter` and `44px` `.tips-filter__chip` controls (never `.category-filter`, which `responsive.css` hides on mobile). Wraps on desktop and scrolls horizontally on `≤720px`; hidden in `@media print`.
-  - **Tip Cards:** 2-column `.tips-grid` on desktop (single column at `≤720px`). `.tip-card` surfaces a category micro-pill, semantic `.tip-badge` (`.is-positive` with `--success-soft`/`--success`, `.is-warning` with `--warning-soft`/`--warning`, `.is-accent` with `--accent-soft`/`--accent-ink`, `.is-neutral` with `--surface-muted`/`--ink`), optional `.tip-card__location` pill with `mapPin` icon, bullet list, optional safe external link, and `.card-edit-btn`.
+  - **Filter Bar:** Uses dedicated `.tips-filter` and `44px` `.tips-filter__chip` controls (`999px` radius). Wraps on desktop and scrolls horizontally on `≤720px`; hidden in `@media print`.
+  - **Tip Cards:** 2-column `.tips-grid` on desktop (single column at `≤720px`). `.tip-card` (`12px` radius) surfaces a category micro-pill, semantic `.tip-badge` (`.is-positive` with `--success-soft`/`--success`, `.is-warning` with `--warning-soft`/`--warning`, `.is-accent` with `--accent-soft`/`--accent-ink`, `.is-neutral` with `--surface-muted`/`--ink`), optional `.tip-card__location` chip (`8px` radius) with `--info` `mapPin` icon, bullet list, optional safe external link, and `.card-edit-btn`.
 - **Checklist View (`.checklist-progress`, `.checklist-groups`, `.checklist-group`, `.checklist-row`, `.checklist-add`):**
-  - **Progress Header:** `.checklist-progress` card with completion summary, sync status hint, `role="progressbar"` bar (`.checklist-progress__bar` on `--surface-muted` with `--accent` fill, shifting to `--success` at 100%), and `44px` `.checklist-filter-btn` (`미완료만 보기`).
-  - **Grouped Category Cards:** Each `.checklist-group` renders a category header + `done/count` pill and `.checklist-row` items featuring a `44×44px` circular `.checklist-check` toggle (`aria-pressed`, `--accent` / `--on-accent` when checked, muted strikethrough text via `.is-checked`), optional `필수` pill (`.checklist-essential`), optional note, and `.checklist-row__actions` (`44×44px` edit/delete buttons, wrapping cleanly on `≤720px`).
-  - **Inline Edit & Quick Add:** `.checklist-inline-edit` expands in-row for editing `text`, `note`, `category`, and `essential`. `.checklist-add` (group footer) and `.checklist-add--standalone` (new category card) use `44px` inputs (`1rem` font-size on `≤720px` to prevent iOS focus zoom) and Ink-filled `.checklist-add__submit` buttons; hidden in `@media print`.
+  - **Progress Header:** `.checklist-progress` card (`12px` radius) with completion summary (`done/total 완료 (percent%)`, `--accent-ink` `tabular-nums`, shifting to `--success` via `.is-complete` at 100%), sync status hint, `role="progressbar"` bar (`.checklist-progress__bar` on `--surface-muted` with `--accent` fill animated via `transform: scaleX()`, shifting to `--success` at 100%), and `44px` `.checklist-filter-btn` (`미완료만 보기`).
+  - **Grouped Category Cards:** Each `.checklist-group` (`12px` radius) renders a category header + `done/count` pill (shifting to `--success-soft`/`--success` via `.is-complete` when all items are checked) and `.checklist-row` items featuring a `44×44px` circular `.checklist-check` toggle (`aria-pressed`, `--accent-fill` / `--on-accent` when checked, muted strikethrough text via `.is-checked`), optional `필수` pill (`.checklist-essential` in `--warning-soft` / `--warning`), optional note, and `.checklist-row__actions` (`44×44px` edit/delete buttons, wrapping cleanly on `≤720px`).
+  - **Inline Edit & Quick Add:** `.checklist-inline-edit` expands in-row for editing `text`, `note`, `category`, and `essential`. `.checklist-add` (group footer) and `.checklist-add--standalone` (new category card) use `44px` `8px`-radius inputs (`1rem` font-size on `≤720px` to prevent iOS focus zoom) and Ink-filled `10px`-radius `.checklist-add__submit` buttons; hidden in `@media print`.
 - **Print Overrides (`@media print`):**
   - `.trip-tabs`, `.dday-badge`, `.tab-quick-links`, `.tips-filter`, `.checklist-add`, `.card-edit-btn`, `.checklist-row__actions`, and `.checklist-filter-btn` are hidden (`display: none !important`), while `.tab-stage` cards switch to compact light borders (`1pt solid var(--line)`).
 
@@ -216,6 +218,6 @@ All v4 stop-reordering styles use existing semantic CSS tokens (`var(--...)`) on
 
 ## 12. Headless UI Primitives & Icon System (v5)
 
-- **Standard Primitives (`radix-ui`) & Icons (`lucide-react`):** Overlays, menus, and notifications (`Dialog`, `AlertDialog`, `DropdownMenu`, `Toast`) use the unified `radix-ui` package, and `components/Icon.tsx` delegates SVG paths to `lucide-react` behind the existing `<Icon name="..." />` adapter. All component styling uses existing semantic CSS tokens (`var(--...)`) only — zero Tailwind, CSS frameworks, or raw hex/rgba literals.
+- **Standard Primitives (`radix-ui`) & Icons (`lucide-react`):** Overlays, menus, and notifications (`Dialog`, `AlertDialog`, `DropdownMenu`, `Toast`) use the unified `radix-ui` package, and `components/Icon.tsx` delegates SVG paths to `lucide-react` (`strokeWidth: 1.75`, standardized `16px`/`14px` sizes) behind the existing `<Icon name="..." />` adapter. All component styling uses existing semantic CSS tokens (`var(--...)`) only — zero Tailwind, CSS frameworks, or raw hex/rgba literals.
 - **Portal Layering & Print:** Portaled overlays render into `document.body` (inheriting `data-theme` and `data-color-mode` from `<html>`) with deterministic z-index layers (`[data-radix-popper-content-wrapper]` `70` for `.utility-more__menu` and `.chat-history__menu`, `.modal-overlay` `80`, `.modal-panel` `81`, `.toast-viewport` `90`), and `.modal-overlay`, `.modal-panel`, `.utility-more__menu`, `.chat-history__menu`, and `.toast-viewport` are hidden under `@media print`.
 - **Intentionally Unchanged Surfaces:** `ChatPanel` (`<aside>` split pane / mobile drawer), `TripTabs`, `ActivityFeed`, and responsive CSS bottom-sheet modals (no swipe-to-dismiss drawer library) remain unchanged.

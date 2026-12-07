@@ -61,15 +61,8 @@ export function PageSkeleton({ label, showUtilityBar = true }: PageSkeletonProps
         <section className="itinerary">
           <div className="section-heading">
             <div className="skeleton-stack">
-              <span className="skeleton skeleton--line" style={{ width: 84, height: 12 }} />
               <span className="skeleton skeleton--line" style={{ width: 132, height: 24 }} />
             </div>
-          </div>
-
-          <div className="category-filter">
-            {[0, 1, 2, 3].map((index) => (
-              <span key={index} className="skeleton skeleton--chip" />
-            ))}
           </div>
 
           <div className="day-list">
@@ -120,7 +113,6 @@ export function PageSkeleton({ label, showUtilityBar = true }: PageSkeletonProps
           <div className="map-panel__inner">
             <div className="map-toolbar">
               <div className="skeleton-stack" style={{ flex: 1 }}>
-                <span className="skeleton skeleton--line" style={{ width: 72, height: 12 }} />
                 <span className="skeleton skeleton--line" style={{ width: 160, height: 22 }} />
               </div>
               <span className="skeleton skeleton--pill-cta" style={{ width: 112 }} />

@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -12,6 +13,7 @@ import {
   ClipboardCheck,
   Clock,
   CloudRain,
+  Compass,
   Copy,
   Download,
   Ellipsis,
@@ -23,6 +25,7 @@ import {
   Lock,
   LockOpen,
   MapPin,
+  MessageSquare,
   Monitor,
   Moon,
   PanelRightClose,
@@ -33,7 +36,6 @@ import {
   Search,
   Send,
   Share2,
-  Sparkles,
   Square,
   Sun,
   TrainFront,
@@ -46,6 +48,7 @@ import {
 } from "lucide-react";
 
 export type IconName =
+  | "alertTriangle"
   | "arrowDown"
   | "arrowLeft"
   | "arrowUp"
@@ -59,6 +62,7 @@ export type IconName =
   | "clock"
   | "close"
   | "cloudRain"
+  | "compass"
   | "copy"
   | "download"
   | "edit"
@@ -69,6 +73,7 @@ export type IconName =
   | "lightbulb"
   | "lock"
   | "mapPin"
+  | "messageSquare"
   | "monitor"
   | "moon"
   | "moreHorizontal"
@@ -79,7 +84,6 @@ export type IconName =
   | "search"
   | "send"
   | "share"
-  | "sparkles"
   | "stop"
   | "sun"
   | "train"
@@ -90,6 +94,7 @@ export type IconName =
   | "utensils";
 
 const ICONS: Record<IconName, LucideIcon> = {
+  alertTriangle: AlertTriangle,
   arrowDown: ArrowDown,
   arrowLeft: ArrowLeft,
   arrowUp: ArrowUp,
@@ -103,6 +108,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   clock: Clock,
   close: X,
   cloudRain: CloudRain,
+  compass: Compass,
   copy: Copy,
   download: Download,
   edit: PenLine,
@@ -113,6 +119,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   lightbulb: Lightbulb,
   lock: Lock,
   mapPin: MapPin,
+  messageSquare: MessageSquare,
   monitor: Monitor,
   moon: Moon,
   moreHorizontal: Ellipsis,
@@ -123,7 +130,6 @@ const ICONS: Record<IconName, LucideIcon> = {
   search: Search,
   send: Send,
   share: Share2,
-  sparkles: Sparkles,
   stop: Square,
   sun: Sun,
   train: TrainFront,
@@ -148,7 +154,7 @@ export function Icon({
 }) {
   return createElement(ICONS[name], {
     size,
-    strokeWidth: 2,
+    strokeWidth: 1.75,
     "aria-hidden": true,
     className,
     ...(name === "stop" ? { fill: "currentColor", stroke: "none" } : {}),

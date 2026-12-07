@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DayChips } from "@/components/CategoryFilter";
 import { ChecklistView } from "@/components/ChecklistView";
 import { ColorModeButton } from "@/components/ColorModeButton";
 import { DayNav } from "@/components/DayNav";
@@ -173,7 +172,6 @@ export function SharedTripClient({
           <section ref={itineraryRef} className="itinerary" aria-label="공유 세부 일정">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">{LABELS.itineraryEyebrow}</p>
                 <h2>{LABELS.itineraryHeading}</h2>
               </div>
               {effectiveActiveDay !== "all" ? (
@@ -188,12 +186,6 @@ export function SharedTripClient({
                 </div>
               ) : null}
             </div>
-
-            <DayChips
-              days={trip.days}
-              activeDay={effectiveActiveDay}
-              onSelectDay={(dayId) => handleSelectDay(dayId, true)}
-            />
 
             <ItineraryList
               days={trip.days}

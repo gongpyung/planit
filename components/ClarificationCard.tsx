@@ -61,7 +61,7 @@ export function ClarificationCard({
         <form className="clarify-card__free" onSubmit={handleFreeSubmit}>
           <input
             type="text"
-            placeholder="직접 입력..."
+            placeholder="직접 입력"
             value={freeText}
             onChange={(event) => setFreeText(event.target.value)}
             disabled={disabled}

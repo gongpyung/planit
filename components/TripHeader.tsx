@@ -16,12 +16,11 @@ export type TripHeaderProps = {
 };
 
 export function TripHeader({ trip }: TripHeaderProps) {
+  const heroTitle = tripDisplayTitle(trip);
   useEffect(() => {
     document.documentElement.dataset.theme = trip.theme || "airbnb";
-    document.title = "Planit - 여행 계획을 해보자";
-  }, [trip.theme, trip.title]);
-
-  const heroTitle = tripDisplayTitle(trip);
+    document.title = heroTitle ? `${heroTitle} · Planit` : "Planit · 여행 일정 플래너";
+  }, [trip.theme, heroTitle]);
   const heroUrl = safeHeroUrl(trip.heroImage);
   const totalStops = trip.days.reduce((sum, day) => sum + day.stops.length, 0);
   const eyebrowDates = tripEyebrowDates(trip);
@@ -37,8 +36,8 @@ export function TripHeader({ trip }: TripHeaderProps) {
   const isPast = isPastTrip(trip);
   const countdown = tripCountdownBadge(trip);
   const summaryChips = isPast
-    ? [durationLabel, `${totalStops}장소`, "지난 여행"]
-    : [durationLabel, `${totalStops}장소`];
+    ? [durationLabel, `${totalStops}개 장소`, "지난 여행"]
+    : [durationLabel, `${totalStops}개 장소`];
 
   return (
     <header className="trip-header" aria-label="여행 개요">
@@ -59,8 +58,7 @@ export function TripHeader({ trip }: TripHeaderProps) {
           {hotelLabel ? (
             <p className="hotel">{`${LABELS.hotelPrefix}: ${hotelLabel}`}</p>
           ) : null}
-          <div className="trip-search" role="group" aria-label="여행 요약">
-            <span className="trip-search__mark" aria-hidden="true" />
+          <div className="trip-summary-strip" role="group" aria-label="여행 요약">
             <div className="trip-summary">
               {summaryChips.map((chip) => (
                 <span key={chip} className="trip-summary__chip">

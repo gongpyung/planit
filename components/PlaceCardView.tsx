@@ -150,7 +150,7 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
                       aria-label={`${place.name} Google Maps에서 보기`}
                     >
                       <span className="place-card__map-circle" aria-hidden="true">
-                        <Icon name="arrowUpRight" size={15} />
+                        <Icon name="arrowUpRight" size={16} />
                       </span>
                     </a>
                   </div>

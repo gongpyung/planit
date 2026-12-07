@@ -60,7 +60,6 @@ export function TipsView({
       <section className="tab-section" aria-labelledby={headingId}>
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Travel Tips</p>
             <h2 id={headingId}>여행 팁</h2>
           </div>
           {isEditor && onAddTip ? (

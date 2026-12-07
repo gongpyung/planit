@@ -140,7 +140,7 @@ export function TopUtilityBar({
                   onClick={onLockClick}
                   title="클릭하면 읽기 전용으로 잠급니다"
                 >
-                  <span aria-hidden="true">🔓</span>
+                  <Icon name="unlock" size={16} />
                   <span>편집 중</span>
                 </button>
 
@@ -153,7 +153,7 @@ export function TopUtilityBar({
                         disabled={busy}
                         aria-label="여행 도구 더보기"
                       >
-                        <Icon name="moreHorizontal" size={18} />
+                        <Icon name="moreHorizontal" size={16} />
                       </button>
                     </DropdownMenu.Trigger>
 
@@ -176,7 +176,7 @@ export function TopUtilityBar({
                           disabled={busy}
                           onSelect={() => runMenuAction(onNewTrip)}
                         >
-                          <Icon name="plus" size={15} />
+                          <Icon name="plus" size={16} />
                           <span>새 여행 만들기</span>
                         </DropdownMenu.Item>
                         {canMutateTrip ? (
@@ -185,7 +185,7 @@ export function TopUtilityBar({
                             disabled={busy}
                             onSelect={() => runMenuAction(onEditTrip)}
                           >
-                            <Icon name="edit" size={15} />
+                            <Icon name="edit" size={16} />
                             <span>여행 정보 편집</span>
                           </DropdownMenu.Item>
                         ) : null}
@@ -194,7 +194,7 @@ export function TopUtilityBar({
                           disabled={busy}
                           onSelect={() => runMenuAction(onDuplicateTrip)}
                         >
-                          <Icon name="copy" size={15} />
+                          <Icon name="copy" size={16} />
                           <span>여행 복제</span>
                         </DropdownMenu.Item>
                         <DropdownMenu.Item
@@ -202,7 +202,7 @@ export function TopUtilityBar({
                           disabled={busy}
                           onSelect={() => runMenuAction(onShareTrip)}
                         >
-                          <Icon name="share" size={15} />
+                          <Icon name="share" size={16} />
                           <span>공유 링크 관리</span>
                         </DropdownMenu.Item>
                         {canMutateTrip ? (
@@ -212,7 +212,7 @@ export function TopUtilityBar({
                               disabled={busy}
                               onSelect={() => runMenuAction(onUndo)}
                             >
-                              <Icon name="undo" size={15} />
+                              <Icon name="undo" size={16} />
                               <span>되돌리기</span>
                             </DropdownMenu.Item>
                             <DropdownMenu.Separator className="utility-more__divider" />
@@ -221,7 +221,7 @@ export function TopUtilityBar({
                               disabled={busy || !deleteAllowed}
                               onSelect={() => runMenuAction(onDeleteTrip)}
                             >
-                              <Icon name="trash" size={15} />
+                              <Icon name="trash" size={16} />
                               <span>여행 삭제</span>
                             </DropdownMenu.Item>
                           </>
@@ -238,7 +238,7 @@ export function TopUtilityBar({
                 disabled={busy}
                 onClick={onUnlockClick}
               >
-                <span aria-hidden="true">🔒</span>
+                <Icon name="lock" size={16} />
                 <span>편집 모드</span>
               </button>
             )}
@@ -248,7 +248,7 @@ export function TopUtilityBar({
               aria-pressed={chatOpen}
               onClick={onToggleChat}
             >
-              <Icon name="sparkles" size={15} />
+              <Icon name="messageSquare" size={16} />
               AI 채팅
             </button>
           </div>

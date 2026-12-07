@@ -61,7 +61,7 @@ export function ConfirmDialog({
                 disabled={busy}
                 aria-label="닫기"
               >
-                <Icon name="close" size={18} />
+                <Icon name="close" size={16} />
               </button>
             </AlertDialog.Cancel>
           </div>

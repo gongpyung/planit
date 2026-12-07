@@ -28,6 +28,13 @@ function formatFlightDate(date: string): string {
   return day ? `${monthDay(clean)} (${day})` : monthDay(clean);
 }
 
+function isReturnFlight(flight: FlightLeg, index: number, total: number): boolean {
+  const label = flight.label || "";
+  if (/오는|귀국|복귀|return|inbound/i.test(label)) return true;
+  if (index === 1 && total === 2 && !/가는|출국|outbound/i.test(label)) return true;
+  return false;
+}
+
 /** Trip overview tab rendering flights, hotel stay, transport info, and quick jumps. */
 export function SummaryView({
   trip,
@@ -63,7 +70,6 @@ export function SummaryView({
       <section className="tab-section" aria-labelledby={flightsHeadingId}>
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Flights</p>
             <h2 id={flightsHeadingId}>항공편</h2>
           </div>
           {isEditor && onAddFlight ? (
@@ -88,14 +94,18 @@ export function SummaryView({
           </div>
         ) : (
           <div className="flight-grid">
-            {flights.map((flight) => {
+            {flights.map((flight, index) => {
               const dateLabel = formatFlightDate(flight.date);
+              const isReturn = isReturnFlight(flight, index, flights.length);
               return (
-                <article key={flight.id} className="flight-card">
+                <article
+                  key={flight.id}
+                  className={`flight-card${isReturn ? " is-return" : ""}`}
+                >
                   <div className="flight-card__header">
                     <div className="flight-card__meta">
                       <span className="flight-card__label">
-                        <Icon name="plane" size={13} />
+                        <Icon name="plane" size={14} />
                         {flight.label || "항공편"}
                       </span>
                       {flight.airline ? (
@@ -133,8 +143,9 @@ export function SummaryView({
 
                     <div className="flight-route__mid">
                       <span className="flight-route__line" aria-hidden="true">
+                        <span className="flight-route__track" />
                         <Icon name="plane" size={14} />
-                        <span>→</span>
+                        <span className="flight-route__track" />
                       </span>
                       {flight.duration ? (
                         <span className="flight-route__duration">{flight.duration}</span>
@@ -171,7 +182,6 @@ export function SummaryView({
       <section className="tab-section" aria-labelledby={stayHeadingId}>
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Stay</p>
             <h2 id={stayHeadingId}>숙소</h2>
           </div>
         </div>
@@ -180,7 +190,7 @@ export function SummaryView({
           <div className="hotel-summary-card__body">
             <div className="hotel-summary-card__title-row">
               <span className="hotel-summary-card__icon" aria-hidden="true">
-                <Icon name="bed" size={18} />
+                <Icon name="bed" size={16} />
               </span>
               <h3 className="hotel-summary-card__name">{hotelTitle}</h3>
               {hotelSubname ? (
@@ -225,7 +235,6 @@ export function SummaryView({
       <section className="tab-section" aria-labelledby={transportHeadingId}>
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Transport &amp; Info</p>
             <h2 id={transportHeadingId}>공항 → 시내 이동 및 핵심 정보</h2>
           </div>
           {isEditor && onAddTransport ? (
@@ -259,7 +268,7 @@ export function SummaryView({
                   <div className="transport-card__header">
                     <div className="transport-card__title-wrap">
                       <div className="transport-card__title-row">
-                        <Icon name="train" size={16} />
+                        <Icon name="train" size={16} className="transport-card__icon" />
                         <h3 className="transport-card__title">{transport.title}</h3>
                         {transport.badge ? (
                           <span className="transport-card__badge">{transport.badge}</span>
@@ -328,8 +337,8 @@ export function SummaryView({
             onClick={() => onGoTab("itinerary")}
           >
             <span className="tab-quick-link__lead">
-              <span className="tab-quick-link__icon" aria-hidden="true">
-                <Icon name="calendar" size={18} />
+              <span className="tab-quick-link__icon is-itinerary" aria-hidden="true">
+                <Icon name="calendar" size={16} />
               </span>
               <span className="tab-quick-link__text">
                 <span className="tab-quick-link__title">일정표 보기</span>
@@ -349,8 +358,8 @@ export function SummaryView({
             onClick={() => onGoTab("checklist")}
           >
             <span className="tab-quick-link__lead">
-              <span className="tab-quick-link__icon" aria-hidden="true">
-                <Icon name="clipboardCheck" size={18} />
+              <span className="tab-quick-link__icon is-checklist" aria-hidden="true">
+                <Icon name="clipboardCheck" size={16} />
               </span>
               <span className="tab-quick-link__text">
                 <span className="tab-quick-link__title">출발 전 체크리스트</span>

@@ -293,7 +293,7 @@ export function ChatPanel({
                   aria-label="대화로 돌아가기"
                   title="대화로 돌아가기"
                 >
-                  <Icon name="arrowLeft" size={18} />
+                  <Icon name="arrowLeft" size={16} />
                 </button>
                 <h2 className="chat-panel__title">대화 기록</h2>
               </>
@@ -314,7 +314,7 @@ export function ChatPanel({
                 aria-label="대화 기록"
                 title="대화 기록"
               >
-                <Icon name="history" size={17} />
+                <Icon name="history" size={16} />
               </button>
             ) : null}
             <button
@@ -334,7 +334,7 @@ export function ChatPanel({
               aria-label="새 대화"
               title="새 대화"
             >
-              <Icon name="edit" size={17} />
+              <Icon name="edit" size={16} />
             </button>
             <button
               type="button"
@@ -343,7 +343,7 @@ export function ChatPanel({
               aria-label="패널 접기"
               title="패널 접기"
             >
-              <Icon name="close" size={18} />
+              <Icon name="close" size={16} />
             </button>
           </div>
         </div>
@@ -381,8 +381,8 @@ export function ChatPanel({
               <h3 className="chat-empty__heading">무엇을 도와드릴까요?</h3>
               <p className="chat-empty__desc">
                 {readOnly
-                  ? "지난 여행은 읽기 전용이에요. 일정이나 장소에 대해 자유롭게 질문해 보세요"
-                  : "장소 검증부터 동선 정리까지 바로 반영해 드려요"}
+                  ? "지난 여행은 읽기 전용입니다. 일정이나 장소에 대해 자유롭게 질문해 보세요."
+                  : "장소 검증부터 동선 정리까지 일정에 바로 반영해 드려요."}
               </p>
               <div className="chat-panel__suggestions">
                 {(readOnly ? READ_ONLY_SUGGESTIONS : SUGGESTIONS).map((item) => (
@@ -428,8 +428,8 @@ export function ChatPanel({
                         <span />
                         <span />
                       </span>
-                      <span className="activity-feed__title is-shimmer">
-                        답변을 정리하고 있어요
+                      <span className="activity-feed__title">
+                        답변을 정리하고 있어요.
                       </span>
                     </div>
                   ) : null}
@@ -471,8 +471,9 @@ export function ChatPanel({
                     />
                   ) : message.role === "assistant" && message.warnings?.length ? (
                     message.warnings.map((warning, idx) => (
-                      <p key={idx} className="form-hint">
-                        ⚠ {warning}
+                      <p key={idx} className="form-hint chat-warning">
+                        <Icon name="alertTriangle" size={14} />
+                        <span>{warning}</span>
                       </p>
                     ))
                   ) : null}
@@ -497,7 +498,7 @@ export function ChatPanel({
               className="chat-panel__input"
               rows={1}
               placeholder={
-                readOnly ? "지난 여행에 대해 궁금한 점을 물어보세요" : "무엇이든 물어보세요"
+                readOnly ? "지난 여행에 대해 질문하세요" : "일정이나 장소에 대해 물어보세요"
               }
               value={input}
               onChange={(event) => setInput(event.target.value)}
@@ -543,7 +544,7 @@ export function ChatPanel({
           onClick={onOpen}
           aria-label="AI 채팅 열기"
         >
-          <Icon name="sparkles" size={16} />
+          <Icon name="messageSquare" size={16} />
           <span>AI 채팅</span>
         </button>
       ) : null}

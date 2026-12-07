@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "./Icon";
 import { describeOp } from "@/lib/ops-catalog";
 import type { PatchProposal, Trip } from "@/lib/types";
 
@@ -49,8 +50,9 @@ export function ProposalCard({
       {warnings.length > 0 ? (
         <div className="proposal-ops">
           {warnings.map((warning, index) => (
-            <p key={index} className="form-hint">
-              ⚠ {warning}
+            <p key={index} className="form-hint chat-warning">
+              <Icon name="alertTriangle" size={14} />
+              <span>{warning}</span>
             </p>
           ))}
         </div>
@@ -81,7 +83,10 @@ export function ProposalCard({
         )
       ) : proposal.status === "applied" ? (
         <div className="proposal-card__applied">
-          <span>✓ 일정에 반영됨</span>
+          <span className="proposal-card__applied-label">
+            <Icon name="check" size={14} />
+            <span>일정에 반영됨</span>
+          </span>
           {onUndo ? (
             <button
               type="button"

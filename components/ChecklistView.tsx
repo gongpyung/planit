@@ -60,6 +60,7 @@ export function ChecklistView({
     [items, checkedSet],
   );
   const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+  const isComplete = total > 0 && done === total;
 
   const groups = useMemo<ChecklistGroup[]>(() => {
     const grouped = new Map<string, ChecklistItem[]>();
@@ -206,8 +207,8 @@ export function ChecklistView({
                 <h2 id={headingId} className="checklist-progress__title">
                   출발 전 체크리스트
                 </h2>
-                <span className="checklist-progress__stats">
-                  {`${done} / ${total} 완료 (${percent}%)`}
+                <span className={`checklist-progress__stats${isComplete ? " is-complete" : ""}`}>
+                  {`${done}/${total} 완료 (${percent}%)`}
                 </span>
               </div>
               <p className="checklist-progress__sync">
@@ -236,8 +237,8 @@ export function ChecklistView({
             aria-valuenow={percent}
           >
             <div
-              className={`checklist-progress__fill${total > 0 && done === total ? " is-complete" : ""}`}
-              style={{ width: `${percent}%` }}
+              className={`checklist-progress__fill${isComplete ? " is-complete" : ""}`}
+              style={{ transform: `scaleX(${percent / 100})` }}
             />
           </div>
         </div>
@@ -267,12 +268,14 @@ export function ChecklistView({
           <div className="checklist-groups">
             {visibleGroups.map((group) => {
               const draft = groupDrafts[group.category] ?? "";
+              const groupComplete =
+                group.items.length > 0 && group.doneCount === group.items.length;
 
               return (
                 <section key={group.category} className="checklist-group">
                   <div className="checklist-group__header">
                     <h3 className="checklist-group__title">{group.category}</h3>
-                    <span className="checklist-group__count">
+                    <span className={`checklist-group__count${groupComplete ? " is-complete" : ""}`}>
                       {`${group.doneCount}/${group.items.length}`}
                     </span>
                   </div>
@@ -389,7 +392,7 @@ export function ChecklistView({
                                       onClick={() => startEdit(item)}
                                       disabled={busy}
                                     >
-                                      <Icon name="edit" size={15} />
+                                      <Icon name="edit" size={16} />
                                     </button>
                                   ) : null}
                                   {onDeleteItem ? (
@@ -400,7 +403,7 @@ export function ChecklistView({
                                       onClick={() => void handleDelete(item.id)}
                                       disabled={busy}
                                     >
-                                      <Icon name="trash" size={15} />
+                                      <Icon name="trash" size={16} />
                                     </button>
                                   ) : null}
                                 </div>
@@ -421,7 +424,7 @@ export function ChecklistView({
                         type="text"
                         className="checklist-input"
                         aria-label={`${group.category}에 항목 추가`}
-                        placeholder="이 카테고리에 항목 추가..."
+                        placeholder="항목 추가"
                         maxLength={240}
                         value={draft}
                         onChange={(event) =>
@@ -472,7 +475,7 @@ export function ChecklistView({
                 type="text"
                 className="checklist-input"
                 aria-label="항목 이름"
-                placeholder="새 항목 이름..."
+                placeholder="항목 이름"
                 maxLength={240}
                 value={newText}
                 onChange={(event) => setNewText(event.target.value)}

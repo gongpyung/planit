@@ -19,7 +19,7 @@ function stepStatusLabel(status: AgentStep["status"]): string {
 function stepIcon(tool: AgentStep["tool"]): IconName {
   if (tool === "google_search" || tool === "search_naver") return "search";
   if (tool === "lookup_place") return "mapPin";
-  return "sparkles";
+  return "compass";
 }
 
 export function ActivityFeed({
@@ -37,7 +37,7 @@ export function ActivityFeed({
   const summaryLabel = activeStep
     ? activeStep.label
     : streaming
-      ? "답변을 정리하고 있어요"
+      ? "답변을 정리하고 있어요."
       : sourceCount > 0
         ? `조사 ${doneCount}단계 완료 · 출처 ${sourceCount}건`
         : `조사 ${doneCount}단계 완료`;
@@ -55,7 +55,7 @@ export function ActivityFeed({
             className={`activity-feed__indicator${hasRunning || streaming ? " is-running" : " is-done"}`}
             aria-hidden="true"
           />
-          <span className={`activity-feed__title${hasRunning || streaming ? " is-shimmer" : ""}`}>
+          <span className="activity-feed__title">
             {summaryLabel}
           </span>
         </span>
@@ -71,7 +71,7 @@ export function ActivityFeed({
             <div key={step.id} className={`activity-step is-${step.status}`}>
               <span className="activity-step__rail" aria-hidden="true">
                 <span className="activity-step__icon">
-                  <Icon name={stepIcon(step.tool)} size={12} />
+                  <Icon name={stepIcon(step.tool)} size={14} />
                 </span>
               </span>
               <div className="activity-step__body">
@@ -86,7 +86,7 @@ export function ActivityFeed({
                   <div className="activity-queries">
                     {step.queries.map((q) => (
                       <span key={q} className="activity-query-chip">
-                        <Icon name="search" size={10} />
+                        <Icon name="search" size={14} />
                         <span>{q}</span>
                       </span>
                     ))}
