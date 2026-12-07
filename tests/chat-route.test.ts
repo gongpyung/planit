@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseSseBuffer } from "@/lib/ai/protocol";
 import { SEED_TRIPS } from "@/lib/seed";
+import type { ChatThread, Trip } from "@/lib/types";
 
 const { mockIsEditorRequest, mockTripsRepo, mockChatRepo, mockRunAgentTurn } = vi.hoisted(() => ({
   mockIsEditorRequest: vi.fn(),
@@ -105,14 +106,18 @@ describe("POST /api/chat thread lifecycle", () => {
   });
 
   it("loads thread-scoped history when resuming an existing Chat thread", async () => {
-    mockChatRepo.getThread.mockResolvedValueOnce({
+    const tripRead = Promise.withResolvers<Trip>();
+    const threadRead = Promise.withResolvers<ChatThread>();
+    mockTripsRepo.getTrip.mockReturnValueOnce(tripRead.promise);
+    mockChatRepo.getThread.mockReturnValueOnce(threadRead.promise);
+    const thread = {
       id: "thr-1",
       tripId: "trip-sapporo",
       title: "기존 대화",
       messageCount: 2,
       createdAt: "2026-12-06T00:00:00.000Z",
       updatedAt: "2026-12-06T00:00:00.000Z",
-    });
+    };
     mockChatRepo.listMessages.mockResolvedValueOnce([]);
     mockRunAgentTurn.mockResolvedValueOnce({
       messageId: "msg-a-2",
@@ -121,7 +126,7 @@ describe("POST /api/chat thread lifecycle", () => {
     });
     mockChatRepo.appendTurn.mockResolvedValueOnce(undefined);
 
-    const res = await postChat(
+    const response = postChat(
       new Request("http://localhost/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -133,10 +138,21 @@ describe("POST /api/chat thread lifecycle", () => {
       }),
     );
 
-    expect(res.status).toBe(200);
-    const parsed = parseSseBuffer(await res.text());
+    let parsed;
+    try {
+      await vi.waitFor(
+        () => expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", "thr-1", 12),
+        { timeout: 300 },
+      );
+      expect(mockRunAgentTurn).not.toHaveBeenCalled();
+    } finally {
+      tripRead.resolve(structuredClone(SEED_TRIPS[0]));
+      threadRead.resolve(thread);
+      const res = await response;
+      expect(res.status).toBe(200);
+      parsed = parseSseBuffer(await res.text());
+    }
     const doneEvent = parsed.events.find((e) => e.event === "done");
-    expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", "thr-1", 12);
     expect(mockChatRepo.createThread).not.toHaveBeenCalled();
     expect((doneEvent?.data as { thread?: { id: string; messageCount: number } }).thread).toMatchObject({
       id: "thr-1",

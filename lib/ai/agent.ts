@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { ApiError } from "@google/genai";
 import { newId } from "../ids";
 import { normalizeOps } from "../ops";
 import type {
@@ -36,6 +38,8 @@ type Turn = Pick<ChatMessage, "role" | "content">;
 type TurnInput = { turns: Turn[] } | { history: ChatMessage[]; userMessage: string };
 
 const MAX_STEPS = 5;
+const DEFAULT_MODEL = "gemini-4-hydrogen";
+const OVERLOAD_RETRY_DELAYS_MS = [500, 1500];
 const DEFAULT_TIMEOUT_MS = 52_000;
 const DEFAULT_RESEARCH_BUDGET_MS = 35_000;
 const MIN_SYNTHESIS_MS = 10_000;
@@ -184,7 +188,7 @@ export async function runAgentTurn(params: TurnInput & {
   researchBudgetMs?: number;
 }): Promise<AgentTurnResult> {
   const providers = params.providers ?? createDefaultProviders({ apiKey: params.apiKey, client: params.client });
-  const model = params.model?.trim() || providers.model || "gemini-4-hydrogen";
+  const model = params.model?.trim() || providers.model || DEFAULT_MODEL;
   const readOnly = Boolean(params.readOnly);
   const hasNaver = Boolean(providers.searchNaver);
   const hasPlaces = Boolean(providers.lookupPlace);
@@ -242,6 +246,40 @@ export async function runAgentTurn(params: TurnInput & {
     params.emit("step", { ...step });
   };
 
+  async function* streamModel(withTools: boolean, signal: AbortSignal) {
+    const config = {
+      systemInstruction,
+      ...(withTools && {
+        tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
+        toolConfig: { includeServerSideToolInvocations: true },
+      }),
+      temperature: 0.4,
+      maxOutputTokens: withTools ? 8192 : 4096,
+      abortSignal: signal,
+    };
+    for (let retries = 0; ; retries += 1) {
+      signal.throwIfAborted();
+      let receivedChunk = false;
+      try {
+        const stream = await providers.streamClient.models.generateContentStream({ model, contents, config });
+        for await (const chunk of stream) {
+          receivedChunk = true;
+          yield chunk;
+        }
+        return;
+      } catch (error) {
+        const delayMs = OVERLOAD_RETRY_DELAYS_MS[retries];
+        if (
+          delayMs === undefined || receivedChunk || signal.aborted ||
+          !(error instanceof ApiError) || error.status !== 503
+        ) {
+          throw error;
+        }
+        await delay(delayMs, undefined, { signal });
+      }
+    }
+  }
+
   async function consumeModelStream(withTools: boolean, timeoutMs: number) {
     const modelParts: any[] = [];
     const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
@@ -250,22 +288,7 @@ export async function runAgentTurn(params: TurnInput & {
     let emittedSourcesInStep = false;
 
     try {
-      const stream = await providers.streamClient.models.generateContentStream({
-        model,
-        contents,
-        config: {
-          systemInstruction,
-          ...(withTools && {
-            tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
-            toolConfig: { includeServerSideToolInvocations: true },
-          }),
-          temperature: 0.4,
-          maxOutputTokens: withTools ? 8192 : 4096,
-          abortSignal: stepSignal.signal,
-        },
-      });
-
-      for await (const chunk of stream) {
+      for await (const chunk of streamModel(withTools, stepSignal.signal)) {
         if (params.signal?.aborted) break;
         const candidate = chunk?.candidates?.[0];
         const gMeta = withTools ? candidate?.groundingMetadata : undefined;
@@ -495,7 +518,7 @@ export async function runAgentTurn(params: TurnInput & {
                 params.emit("sources", { sources: [...sources] });
               }
             }
-            return makeFunctionResponse(call, res);
+            return makeFunctionResponse(call, { ok: res.ok, note: res.note, items: res.items });
           },
         });
       } else if (call.name === "lookup_place") {
@@ -533,7 +556,7 @@ export async function runAgentTurn(params: TurnInput & {
                 params.emit("places", { places: [...places] });
               }
             }
-            return makeFunctionResponse(call, res);
+            return makeFunctionResponse(call, { ok: res.ok, note: res.note, place: res.place });
           },
         });
       } else if (call.name === "propose_itinerary_patch") {
@@ -549,7 +572,7 @@ export async function runAgentTurn(params: TurnInput & {
         if (ops.length > 0) {
           proposal = {
             id: newId("prop"),
-            summary: String(call.args.summary || "일정 변경 제안"),
+            summary: String(call.args.summary ?? "").trim() || "일정 변경 제안",
             ops,
             status: "pending",
           };
@@ -564,7 +587,7 @@ export async function runAgentTurn(params: TurnInput & {
           opsCount: proposal?.ops.length ?? 0,
           dropped,
         });
-        if (!fullText.trim()) {
+        if (!proposal && !fullText.trim()) {
           needsSynthesis = true;
         }
       }
@@ -589,12 +612,15 @@ export async function runAgentTurn(params: TurnInput & {
     }
   }
 
+  if (proposal && !params.signal?.aborted && !fullText.trim()) {
+    fullText = "일정 변경을 제안했습니다. 아래 카드에서 내용을 확인한 뒤 적용할 수 있어요.";
+    params.emit("delta", { text: fullText });
+  }
+
   if (needsSynthesis && !params.signal?.aborted && !clarification && !fullText.trim()) {
     const synthBudgetMs = Math.max(0, totalDeadline - Date.now());
     if (synthBudgetMs >= 2_000) {
-      const synthPromptText = proposal
-        ? "Write a concise, clear final response in Korean markdown based on the research and proposal above, noting that the proposal awaits user approval."
-        : "Write a concise, clear final response in Korean markdown based on the research results above.";
+      const synthPromptText = "Write a concise, clear final response in Korean markdown based on the research results above.";
       const lastTurn = contents[contents.length - 1];
       if (lastTurn?.role === "user" && Array.isArray(lastTurn.parts)) {
         lastTurn.parts.push({ text: synthPromptText });

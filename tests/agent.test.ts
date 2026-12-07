@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { ApiError } from "@google/genai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage, Trip } from "@/lib/types";
 
@@ -14,6 +16,8 @@ const { mockIsEditorRequest, mockTripsRepo, mockChatRepo, mockRunAgentTurn } = v
   },
   mockRunAgentTurn: vi.fn(),
 }));
+
+vi.mock("node:timers/promises", { spy: true });
 
 vi.mock("@/lib/auth", () => ({
   isEditorRequest: mockIsEditorRequest,
@@ -39,7 +43,7 @@ vi.mock("@/lib/ai/agent", async (importOriginal) => {
 
 import { POST } from "@/app/api/chat/route";
 import { formatHistoryTurn, normalizeTurns, runAgentTurn } from "@/lib/ai/agent";
-import { createDefaultProviders } from "@/lib/ai/providers";
+import { createDefaultProviders, type StreamClient } from "@/lib/ai/providers";
 
 const sampleTrip: Trip = {
   id: "trip-sapporo",
@@ -97,12 +101,104 @@ function makeChatReq(body: string | ReadableStream<Uint8Array>) {
   return new Request("http://localhost/api/chat", init);
 }
 
-describe("Gemini 4 Hydrogen agent loop", () => {
+describe("Gemini agent loop", () => {
   const prevEnv = { ...process.env };
 
   afterEach(() => {
     process.env = { ...prevEnv };
+    vi.mocked(delay).mockReset();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { override: undefined, model: "gemini-4-hydrogen" },
+    { override: "gemini-3.5-flash-lite", model: "gemini-3.5-flash-lite" },
+  ])("backs off twice on 503 and continues on $model", async ({ override, model }) => {
+    const unavailable = new ApiError({ status: 503, message: "UNAVAILABLE" });
+    vi.mocked(delay).mockResolvedValue(undefined);
+    const generateContentStream = vi.fn<StreamClient["models"]["generateContentStream"]>()
+      .mockRejectedValueOnce(unavailable)
+      .mockImplementationOnce(async () => (async function* () {
+        throw unavailable;
+      })())
+      .mockResolvedValueOnce(fakeStream([{ candidates: [{ content: { parts: [{ text: "일정 요약입니다." }] } }] }]));
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      history: [],
+      userMessage: "일정 요약",
+      emit: () => {},
+      providers: createDefaultProviders({
+        apiKey: "test-key",
+        client: { models: { generateContentStream } },
+        env: { GEMINI_MODEL: override },
+      }),
+    });
+
+    expect(result.content).toBe("일정 요약입니다.");
+    expect(generateContentStream.mock.calls.map(([req]) => req.model)).toEqual([model, model, model]);
+    expect(vi.mocked(delay).mock.calls.map(([ms]) => ms)).toEqual([500, 1500]);
+    const signal = generateContentStream.mock.calls[0][0].config.abortSignal;
+    expect(vi.mocked(delay).mock.calls.every(([, , options]) => options?.signal === signal)).toBe(true);
+  });
+
+  it.each([
+    { status: 400, chunk: "none", attempts: 1 },
+    { status: 503, chunk: "text", attempts: 1 },
+    { status: 503, chunk: "thought", attempts: 1 },
+    { status: 503, chunk: "none", attempts: 3 },
+  ])("limits Gemini status $status to $attempts attempt(s) after $chunk", async ({ status, chunk, attempts }) => {
+    const error = new ApiError({ status, message: "Gemini request failed" });
+    const text = "이미 보낸 답변";
+    const deltas: string[] = [];
+    vi.mocked(delay).mockResolvedValue(undefined);
+    const generateContentStream = vi.fn(async (_req: { model: string }) => (async function* () {
+      if (chunk !== "none") {
+        yield { candidates: [{ content: { parts: [{ text, thought: chunk === "thought" }] } }] };
+      }
+      throw error;
+    })());
+
+    await expect(runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      history: [],
+      userMessage: "일정 요약",
+      emit: (event, data) => {
+        if (event === "delta" && "text" in data) deltas.push(data.text);
+      },
+      providers: { streamClient: { models: { generateContentStream } } },
+    })).rejects.toBe(error);
+
+    expect(deltas).toEqual(chunk === "text" ? [text] : []);
+    expect(generateContentStream.mock.calls.map(([req]) => req.model))
+      .toEqual(Array.from({ length: attempts }, () => "gemini-4-hydrogen"));
+    expect(delay).toHaveBeenCalledTimes(attempts - 1);
+  });
+
+  it.each(["abort", "timeout"])("stops the 503 backoff on %s", async (reason) => {
+    const controller = new AbortController();
+    const generateContentStream = vi.fn().mockRejectedValue(new ApiError({ status: 503, message: "UNAVAILABLE" }));
+    const turn = runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      history: [],
+      userMessage: "일정 요약",
+      emit: () => {},
+      signal: controller.signal,
+      timeoutMs: reason === "timeout" ? 100 : undefined,
+      providers: { streamClient: { models: { generateContentStream } } },
+    });
+    if (reason === "abort") {
+      await vi.waitFor(() => expect(delay).toHaveBeenCalled(), { interval: 1 });
+      controller.abort();
+    }
+
+    const result = await turn;
+    expect(delay).toHaveBeenCalledTimes(1);
+    expect(generateContentStream).toHaveBeenCalledTimes(1);
+    if (reason === "timeout") expect(result.warnings).toHaveLength(1);
   });
 
   it("formats stored clarification context and options for the model", () => {
@@ -449,7 +545,14 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     const fnResponseTurn = secondCallContents[secondCallContents.length - 1];
     expect(fnResponseTurn.role).toBe("user");
     expect(fnResponseTurn.parts[0].functionResponse.name).toBe("search_naver");
-    expect(fnResponseTurn.parts[0].functionResponse.response.ok).toBe(true);
+    expect(fnResponseTurn.parts[0].functionResponse.response).toEqual({
+      ok: true,
+      items: [{
+        title: "스프카레 가라쿠 웨이팅 후기",
+        snippet: "오픈 30분 전 대기 추천",
+        url: "https://blog.naver.com/garaku/1",
+      }],
+    });
     expect(result.steps.map((s) => s.tool)).toEqual(["analyze", "search_naver"]);
     expect(result.steps.every((s) => s.status === "done")).toBe(true);
     expect(result.steps[1].queries).toEqual(["삿포로 스프카레 가라쿠"]);
@@ -621,59 +724,31 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(events.some((e) => e.event === "sources")).toBe(true);
   });
 
-  it("runs a tool-free final synthesis turn when propose_itinerary_patch is called without text", async () => {
+  it("streams only the approval notice without another model call when the proposal has no reply text", async () => {
     const events: Array<{ event: string; data: any }> = [];
-    const capturedRequests: any[] = [];
-    const generateContentStream = vi.fn(async (req: any) => {
-      capturedRequests.push(JSON.parse(JSON.stringify(req)));
-      if (capturedRequests.length === 1) {
-        return fakeStream([
-          {
-            candidates: [
-              {
-                content: {
-                  parts: [
-                    { functionCall: { id: "nv-skip", name: "search_naver", args: { query: "삿포로" } } },
-                    {
-                      functionCall: {
-                        id: "fc-prop-1",
-                        name: "propose_itinerary_patch",
-                        args: {
-                          summary: "1일차 저녁 다루마 본점 추가",
-                          ops: [
-                            {
-                              op: "add_stop",
-                              dayId: "sp-d1",
-                              stop: {
-                                time: "19:00",
-                                name: "다루마 본점",
-                                category: "식당",
-                                query: "다루마 본점 삿포로",
-                              },
-                            },
-                          ],
-                        },
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        ]);
-      }
-      return fakeStream([
-        {
-          candidates: [
-            {
-              content: {
-                parts: [{ text: "### 추천 일정\n숙소 근처 다루마 본점을 1일차 저녁으로 준비했습니다." }],
-              },
+    const search = { functionCall: { id: "nv-skip", name: "search_naver", args: { query: "삿포로" } } };
+    const patch = {
+      functionCall: {
+        id: "fc-prop-1",
+        name: "propose_itinerary_patch",
+        args: {
+          summary: "1일차 저녁 다루마 본점 추가",
+          ops: [{
+            op: "add_stop",
+            dayId: "sp-d1",
+            stop: {
+              time: "19:00",
+              name: "다루마 본점",
+              category: "식당",
+              query: "다루마 본점 삿포로",
             },
-          ],
+          }],
         },
-      ]);
-    });
+      },
+    };
+    const generateContentStream = vi.fn()
+      .mockResolvedValueOnce(fakeStream([{ candidates: [{ content: { parts: [search, patch] } }] }]))
+      .mockRejectedValue(new Error("unexpected synthesis call"));
 
     const searchNaver = vi.fn();
     const result = await runAgentTurn({
@@ -684,23 +759,15 @@ describe("Gemini 4 Hydrogen agent loop", () => {
       providers: { streamClient: { models: { generateContentStream } }, searchNaver },
     });
 
-    expect(generateContentStream).toHaveBeenCalledTimes(2);
-    expect(capturedRequests[1].config.tools).toBeUndefined();
-    expect(capturedRequests[1].config.toolConfig).toBeUndefined();
-    const lastTurn = capturedRequests[1].contents[capturedRequests[1].contents.length - 1];
-    expect(lastTurn.role).toBe("user");
+    expect(generateContentStream).toHaveBeenCalledTimes(1);
     expect(searchNaver).not.toHaveBeenCalled();
-    expect(lastTurn.parts[0].functionResponse).toMatchObject({
-      id: "nv-skip", name: "search_naver", response: { ok: false },
-    });
-    expect(lastTurn.parts[1].functionResponse).toMatchObject({
-      id: "fc-prop-1",
-      name: "propose_itinerary_patch",
-      response: { ok: true, opsCount: 1 },
-    });
     expect(result.proposal?.ops).toHaveLength(1);
-    expect(result.content).toContain("다루마 본점");
-    expect(events.filter((e) => e.event === "delta").length).toBeGreaterThan(0);
+    expect(result.proposal?.summary).toBe("1일차 저녁 다루마 본점 추가");
+    const pendingReply = "일정 변경을 제안했습니다. 아래 카드에서 내용을 확인한 뒤 적용할 수 있어요.";
+    expect(result.content).toBe(pendingReply);
+    expect(events.filter((e) => e.event === "delta")).toEqual([
+      { event: "delta", data: { text: pendingReply } },
+    ]);
   });
 
   it("recovers from internal research timeout via synthesis turn and warning instead of throwing", async () => {
@@ -930,6 +997,9 @@ describe("Gemini 4 Hydrogen agent loop", () => {
       "pl-6",
     ]);
     expect(responseTurn.parts[6].functionResponse.response.ok).toBe(false);
+    expect(responseTurn.parts[1].functionResponse.response).toEqual({
+      ok: true, place: { placeId: "plc-1", name: "식당 1" },
+    });
     // 1 Naver + 5 Places (6th was capped without network call).
     expect(searchNaver).toHaveBeenCalledTimes(1);
     expect(lookupPlace).toHaveBeenCalledTimes(5);

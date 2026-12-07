@@ -51,18 +51,18 @@ export async function POST(request: Request) {
 
   let trip;
   let chatRepo;
-  let existingThread: ChatThread | null = null;
-  let history: ChatMessage[] = [];
+  let existingThread: ChatThread | null;
+  let history: ChatMessage[];
   try {
-    trip = await defaultTripsRepo().getTrip(tripId);
-    if (!trip) return NextResponse.json({ error: "여행을 찾을 수 없습니다." }, { status: 404 });
     chatRepo = defaultChatRepo();
-    if (threadId) {
-      existingThread = await chatRepo.getThread(tripId, threadId);
-      if (!existingThread) {
-        return NextResponse.json({ error: "대화 기록을 찾을 수 없습니다." }, { status: 404 });
-      }
-      history = await chatRepo.listMessages(tripId, existingThread.id, 12);
+    [trip, existingThread, history] = await Promise.all([
+      defaultTripsRepo().getTrip(tripId),
+      threadId ? chatRepo.getThread(tripId, threadId) : null,
+      threadId ? chatRepo.listMessages(tripId, threadId, 12) : [],
+    ]);
+    if (!trip) return NextResponse.json({ error: "여행을 찾을 수 없습니다." }, { status: 404 });
+    if (threadId && !existingThread) {
+      return NextResponse.json({ error: "대화 기록을 찾을 수 없습니다." }, { status: 404 });
     }
   } catch (error) {
     return repoErrorResponse(error, "대화 준비 중 오류가 발생했습니다.");

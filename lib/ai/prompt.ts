@@ -92,17 +92,13 @@ export function buildSystemPrompt(
 ): string {
   const todayIso = todayKstIso(today);
   const readOnly = Boolean(capabilities.readOnly);
-  const efficiencyParts = [
-    capabilities.naver ? "2-3 focused search_naver queries" : null,
-    capabilities.places ? "lookup_place only for the final 3-4 candidates" : null,
-  ].filter(Boolean);
-
   const rules: string[] = [
+    "Answer itinerary summaries and questions about existing trip details directly when no current external facts are needed.",
     [
-      "Verify places, hours, locations, and current trends with search tools before recommending:",
-      `  - Korean reviews/restaurants/waits: ${capabilities.naver ? "prioritize search_naver + cross-check with googleSearch" : "use googleSearch"}`,
-      `  - Official address/hours/coordinates: ${capabilities.places ? "verify via lookup_place and populate query/lat/lng" : "verify via googleSearch"}`,
-      `  - Stay efficient: ${efficiencyParts.length > 0 ? `${efficiencyParts.join(", ")}, then wrap up concisely.` : "run focused googleSearch queries and wrap up concisely."}`,
+      "Call a search tool before recommending any place outside the supplied itinerary, including alternatives in follow-up questions. Verify current hours, locations, and trends before citing them:",
+      `  - Korean reviews/restaurants/waits: ${capabilities.naver ? "prioritize search_naver with one query broad enough to find multiple candidates. Search again only if no suitable candidates were found or important facts are missing. Use Google Search when Naver lacks useful evidence or you need to resolve a conflict or find an official source." : "use googleSearch"}`,
+      `  - Official address/hours/coordinates: ${capabilities.places ? "verify via lookup_place and populate query/lat/lng. Batch lookup_place for shortlisted places before replying." : "verify via googleSearch"}`,
+      "Stop searching once you have enough evidence to answer. Omit details you could not verify.",
     ].join("\n"),
     "If key constraints (dates, cuisine, vibe, or which stop/day to edit) are ambiguous, call ask_user_clarification first instead of guessing.",
   ];
@@ -113,7 +109,7 @@ export function buildSystemPrompt(
     );
   } else {
     rules.push(
-      "Use propose_itinerary_patch for all trip edits (days/stops, flights, transports, tips, and checklist). Never call ask_user_clarification and propose_itinerary_patch in the same turn. Write a concise Korean markdown summary with reasons and key info, and state that the proposal awaits user approval—never say changes are already applied.",
+      "Use propose_itinerary_patch for all trip edits (days/stops, flights, transports, tips, and checklist). Never call ask_user_clarification and propose_itinerary_patch in the same turn. Keep summary to a short Korean line suitable for the card title and undo label, such as '2일차 저녁 스프카레 추가'. When possible, share the reason and key verified details in concise Korean Markdown in the same response as the tool call. Make clear the proposal awaits approval, and never say the changes are already applied.",
       "Reuse only existing dayId, stopId, flightId, transportId, tipId, and itemId from the trip JSON below; never invent IDs. Note: move_stop only reorders within the same dayId (use delete_stop + add_stop to move across days).",
       "Keep confirmed bookings (booked=true) untouched unless explicitly instructed. Tag unconfirmed candidates with '제안'.",
     );

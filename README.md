@@ -124,17 +124,17 @@ cp .env.example .env.local
 | `APP_PASSCODE` | 편집 잠금 해제에 사용할 패스코드 |
 | `SESSION_SECRET` | 편집 세션 쿠키 서명용 시크릿 문자열 |
 | `GEMINI_API_KEY` | Google Gemini API 키 (AI 에이전트 동작에 필요) |
-| `GEMINI_MODEL` | 사용할 Gemini 모델명 (기본값 `gemini-4-hydrogen`) |
 
-**선택 환경 변수 (Optional — 한국어·장소 조사 고도화)**
+**선택 환경 변수 (Optional)**
 
 | 변수명 | 설명 |
 | --- | --- |
+| `GEMINI_MODEL` | 테스트용 모델 재정의 (기본값 `gemini-4-hydrogen`, 테스트 예시 `gemini-3.5-flash-lite`) |
 | `NAVER_CLIENT_ID` | 네이버 클라우드 플랫폼 Search API Client ID (한국어 블로그·카페 후기 조사) |
 | `NAVER_CLIENT_SECRET` | 네이버 클라우드 플랫폼 Search API Client Secret |
 | `GOOGLE_PLACES_API_KEY` | Google Places API (New) 키 (공식 영업시간·평점·좌표 검증) |
 
-> 선택 항목이 비어 있어도 해당 단계만 자동으로 건너뛰고 Google 웹 검색 기반 조사로 정상 동작합니다.
+> Naver와 Google Places 키가 비어 있으면 해당 도구 대신 Google 웹 검색으로 조사합니다.
 
 ### 4. 개발 서버 실행
 
@@ -152,7 +152,7 @@ npm run dev
 | --- | --- |
 | **Framework** | Next.js 15 (`App Router`), React 19, TypeScript (`strict`) |
 | **Database** | Supabase Postgres (`@supabase/supabase-js`) |
-| **AI Agent** | `@google/genai` (`gemini-4-hydrogen`, SSE 스트리밍, Google Search / Naver / Places 연동) |
+| **AI Agent** | `@google/genai` (`gemini-4-hydrogen` 기본, SSE 스트리밍, Google Search / Naver / Places 연동) |
 | **Styling** | 외부 CSS 프레임워크 없이 순수 CSS (`app/globals.css`, `app/styles/*.css`) · 기본 화이트 캔버스 테마 + 6종 레거시 테마 |
 | **Testing** | Vitest (`vitest run`) |
 
