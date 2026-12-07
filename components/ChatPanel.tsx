@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { tripDisplayTitle } from "@/lib/format";
-import type { ChatMessage, PatchProposal, Trip } from "@/lib/types";
+import type { ChatMessage, ChatThread, PatchProposal, Trip } from "@/lib/types";
 import { ActivityFeed } from "./ActivityFeed";
+import { ChatHistoryView } from "./ChatHistoryView";
 import { ClarificationCard } from "./ClarificationCard";
 import { Icon, type IconName } from "./Icon";
 import { MarkdownContent } from "./MarkdownContent";
@@ -15,6 +16,8 @@ export type ChatPanelProps = {
   open: boolean;
   trip: Trip | null;
   readOnly?: boolean;
+  threads: ChatThread[];
+  activeThread: ChatThread | null;
   messages: ChatMessage[];
   loading?: boolean;
   streaming?: boolean;
@@ -27,7 +30,10 @@ export type ChatPanelProps = {
   onClose: () => void;
   onSend: (text: string) => Promise<void> | void;
   onStop?: () => void;
-  onClear: () => Promise<void> | void;
+  onNewThread: () => void;
+  onSelectThread: (threadId: string) => Promise<void> | void;
+  onRenameThread: (threadId: string, title: string) => Promise<boolean>;
+  onRequestDeleteThread: (thread: ChatThread) => void;
   onApplyProposal: (messageId: string, proposal: PatchProposal) => Promise<void> | void;
   onDismissProposal: (messageId: string) => Promise<void> | void;
   onUndo?: () => Promise<void> | void;
@@ -50,6 +56,8 @@ export function ChatPanel({
   open,
   trip,
   readOnly = false,
+  threads,
+  activeThread,
   messages,
   loading = false,
   streaming = false,
@@ -62,18 +70,30 @@ export function ChatPanel({
   onClose,
   onSend,
   onStop,
-  onClear,
+  onNewThread,
+  onSelectThread,
+  onRenameThread,
+  onRequestDeleteThread,
   onApplyProposal,
   onDismissProposal,
   onUndo,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
+  const [view, setView] = useState<"chat" | "history">("chat");
   const endRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const wasOpenRef = useRef(open);
   const shouldAutoScrollRef = useRef(true);
+
+  useEffect(() => {
+    if (!open) setView("chat");
+  }, [open]);
+
+  useEffect(() => {
+    setView("chat");
+  }, [trip?.id]);
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -120,7 +140,7 @@ export function ChatPanel({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [input, open]);
+  }, [input, open, view]);
 
   useEffect(() => {
     if (!open || !shouldAutoScrollRef.current) return;
@@ -165,6 +185,12 @@ export function ChatPanel({
     }
   }
 
+  const headerTitle = activeThread
+    ? activeThread.title
+    : trip
+      ? tripDisplayTitle(trip)
+      : "AI 어시스턴트";
+
   return (
     <>
       {open ? (
@@ -184,21 +210,62 @@ export function ChatPanel({
         inert={!open}
         onKeyDown={(event) => {
           if (open && event.key === "Escape" && !event.nativeEvent.isComposing) {
-            handleClose();
+            if (view === "history") {
+              setView("chat");
+            } else {
+              handleClose();
+            }
           }
         }}
       >
         <div className="chat-panel__header">
           <div className="chat-panel__brand">
-            <h2 className="chat-panel__title">{trip ? tripDisplayTitle(trip) : "AI 어시스턴트"}</h2>
+            {view === "history" ? (
+              <>
+                <button
+                  type="button"
+                  className="chat-panel__icon-btn"
+                  onClick={() => setView("chat")}
+                  aria-label="대화로 돌아가기"
+                  title="대화로 돌아가기"
+                >
+                  <Icon name="arrowLeft" size={18} />
+                </button>
+                <h2 className="chat-panel__title">대화 기록</h2>
+              </>
+            ) : (
+              <h2 className="chat-panel__title" title={headerTitle}>
+                {headerTitle}
+              </h2>
+            )}
           </div>
           <div className="chat-panel__header-actions">
+            {view === "chat" ? (
+              <button
+                type="button"
+                className="chat-panel__icon-btn"
+                disabled={streaming || proposalActionsDisabled || !trip}
+                onClick={() => setView("history")}
+                aria-label="대화 기록"
+                title="대화 기록"
+              >
+                <Icon name="history" size={17} />
+              </button>
+            ) : null}
             <button
               type="button"
               className="chat-panel__icon-btn"
-              disabled={streaming || proposalActionsDisabled || messages.length === 0}
-              onClick={() => void onClear()}
-              aria-label="대화 지우기"
+              disabled={
+                streaming ||
+                proposalActionsDisabled ||
+                !trip ||
+                (view === "chat" && !activeThread && messages.length === 0)
+              }
+              onClick={() => {
+                onNewThread();
+                setView("chat");
+              }}
+              aria-label="새 대화"
               title="새 대화"
             >
               <Icon name="edit" size={17} />
@@ -215,11 +282,30 @@ export function ChatPanel({
           </div>
         </div>
 
-        <div
-          ref={messagesRef}
-          className="chat-panel__messages"
-          onScroll={handleMessagesScroll}
-        >
+        {view === "history" ? (
+          <ChatHistoryView
+            threads={threads}
+            activeThreadId={activeThread?.id ?? null}
+            loading={loading}
+            busy={streaming || proposalActionsDisabled}
+            onSelectThread={async (threadId) => {
+              await onSelectThread(threadId);
+              setView("chat");
+            }}
+            onRenameThread={onRenameThread}
+            onRequestDeleteThread={onRequestDeleteThread}
+            onStartNewThread={() => {
+              onNewThread();
+              setView("chat");
+            }}
+          />
+        ) : (
+          <>
+            <div
+              ref={messagesRef}
+              className="chat-panel__messages"
+              onScroll={handleMessagesScroll}
+            >
           {loading && messages.length === 0 ? (
             <ChatSkeleton />
           ) : messages.length === 0 ? (
@@ -377,7 +463,9 @@ export function ChatPanel({
               </button>
             )}
           </div>
-        </form>
+            </form>
+          </>
+        )}
       </aside>
 
       {!open ? (

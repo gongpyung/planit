@@ -191,3 +191,21 @@ export function ShareListSkeleton() {
     </div>
   );
 }
+
+export function ChatHistorySkeleton() {
+  return (
+    <div
+      className="chat-history-skeleton"
+      role="status"
+      aria-live="polite"
+      aria-label="대화 기록을 불러오는 중"
+    >
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="chat-history-skeleton__row" aria-hidden="true">
+          <span className="skeleton skeleton--line" style={{ width: index === 1 ? "64%" : "78%", height: 15 }} />
+          <span className="skeleton skeleton--line" style={{ width: "42%", height: 12 }} />
+        </div>
+      ))}
+    </div>
+  );
+}
