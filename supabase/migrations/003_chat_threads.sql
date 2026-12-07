@@ -22,8 +22,8 @@ with existing_trips as (
     coalesce(
       nullif(
         left(
-          regexp_replace(
-            trim(
+          trim(
+            regexp_replace(
               coalesce(
                 (
                   select u.content
@@ -35,11 +35,11 @@ with existing_trips as (
                   limit 1
                 ),
                 ''
-              )
-            ),
-            '\s+',
-            ' ',
-            'g'
+              ),
+              '\s+',
+              ' ',
+              'g'
+            )
           ),
           40
         ),

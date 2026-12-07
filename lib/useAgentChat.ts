@@ -509,6 +509,8 @@ export function useAgentChat({
       );
       if (!res.ok) throw await readChatActionError(res, fallback, onUnauthorizedRef.current);
       deleted = true;
+      switchSeqByTrip.current[targetTripId] = (switchSeqByTrip.current[targetTripId] ?? 0) + 1;
+      setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: false }));
       setThreadsByTrip((prev) => ({
         ...prev,
         [targetTripId]: removeThreadById(prev[targetTripId] ?? [], threadId),
@@ -516,11 +518,9 @@ export function useAgentChat({
       if (activeThreadRef.current[targetTripId] === threadId) {
         controllersRef.current.get(targetTripId)?.abort();
         controllersRef.current.delete(targetTripId);
-        switchSeqByTrip.current[targetTripId] = (switchSeqByTrip.current[targetTripId] ?? 0) + 1;
         activeThreadRef.current = { ...activeThreadRef.current, [targetTripId]: null };
         setActiveThreadIdByTrip((prev) => ({ ...prev, [targetTripId]: null }));
         setMessagesByTrip((prev) => ({ ...prev, [targetTripId]: [] }));
-        setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: false }));
         setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
         clearLastAppliedProposal(targetTripId);
       }

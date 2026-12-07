@@ -8,6 +8,7 @@ const { mockIsEditorRequest, mockTripsRepo, mockChatRepo, mockRunAgentTurn } = v
   mockChatRepo: {
     getThread: vi.fn(),
     createThread: vi.fn(),
+    deleteThread: vi.fn(),
     listMessages: vi.fn(),
     appendTurn: vi.fn(),
   },
@@ -140,6 +141,40 @@ describe("POST /api/chat thread lifecycle", () => {
     expect((doneEvent?.data as { thread?: { id: string; messageCount: number } }).thread).toMatchObject({
       id: "thr-1",
       messageCount: 4,
+    });
+  });
+
+  it("cleans up a newly created orphan thread when appendTurn fails", async () => {
+    mockRunAgentTurn.mockResolvedValueOnce({
+      messageId: "msg-a-3",
+      content: "답변",
+      steps: [],
+    });
+    mockChatRepo.createThread.mockResolvedValueOnce({
+      id: "thr-orphan",
+      tripId: "trip-sapporo",
+      title: "고아 스레드 테스트",
+      messageCount: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
+    mockChatRepo.appendTurn.mockRejectedValueOnce(new Error("db insert failed"));
+    mockChatRepo.deleteThread.mockRejectedValueOnce(new Error("cleanup failed"));
+
+    const res = await postChat(
+      new Request("http://localhost/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tripId: "trip-sapporo", message: "고아 스레드 테스트" }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const parsed = parseSseBuffer(await res.text());
+    expect(mockChatRepo.deleteThread).toHaveBeenCalledWith("trip-sapporo", "thr-orphan");
+    expect(parsed.events.find((e) => e.event === "done")).toBeUndefined();
+    expect(parsed.events.find((e) => e.event === "error")?.data).toEqual({
+      message: "db insert failed",
     });
   });
 });

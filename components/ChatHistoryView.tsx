@@ -38,6 +38,11 @@ export function ChatHistoryView({
   const [savingId, setSavingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const skipTriggerRefocusRef = useRef(false);
+  const prevEditingIdRef = useRef<string | null>(null);
+  const menuBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const selectBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
 
   useEffect(() => {
     if (!editingId) return;
@@ -45,6 +50,15 @@ export function ChatHistoryView({
     if (!el) return;
     el.focus();
     el.select();
+  }, [editingId]);
+
+  useEffect(() => {
+    const prevId = prevEditingIdRef.current;
+    prevEditingIdRef.current = editingId;
+    if (!prevId || editingId !== null) return;
+    if (!threadsRef.current.some((t) => t.id === prevId)) return;
+    const target = menuBtnRefs.current[prevId] ?? selectBtnRefs.current[prevId];
+    target?.focus();
   }, [editingId]);
 
   useEffect(() => {
@@ -93,11 +107,13 @@ export function ChatHistoryView({
     }
   }
 
-  function handleRenameKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function handleRenameKeyDown(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key === "Escape" && !event.nativeEvent.isComposing) {
       event.preventDefault();
       event.stopPropagation();
-      cancelRename();
+      if (!savingId) {
+        cancelRename();
+      }
     }
   }
 
@@ -149,6 +165,7 @@ export function ChatHistoryView({
                 <form
                   className="chat-history__rename"
                   onSubmit={(event) => void submitRename(event, thread)}
+                  onKeyDown={handleRenameKeyDown}
                 >
                   <div className="chat-history__rename-row">
                     <input
@@ -163,7 +180,6 @@ export function ChatHistoryView({
                         setDraftTitle(event.target.value);
                         if (renameError) setRenameError("");
                       }}
-                      onKeyDown={handleRenameKeyDown}
                     />
                     <button
                       type="submit"
@@ -194,6 +210,13 @@ export function ChatHistoryView({
               ) : (
                 <>
                   <button
+                    ref={(el) => {
+                      if (el) {
+                        selectBtnRefs.current[thread.id] = el;
+                      } else {
+                        delete selectBtnRefs.current[thread.id];
+                      }
+                    }}
                     type="button"
                     className="chat-history__select"
                     disabled={busy}
@@ -208,9 +231,20 @@ export function ChatHistoryView({
                     </span>
                   </button>
 
-                  <DropdownMenu.Root>
+                  <DropdownMenu.Root
+                    onOpenChange={(nextOpen) => {
+                      if (nextOpen) skipTriggerRefocusRef.current = false;
+                    }}
+                  >
                     <DropdownMenu.Trigger asChild>
                       <button
+                        ref={(el) => {
+                          if (el) {
+                            menuBtnRefs.current[thread.id] = el;
+                          } else {
+                            delete menuBtnRefs.current[thread.id];
+                          }
+                        }}
                         type="button"
                         className="chat-history__menu-btn"
                         disabled={busy}

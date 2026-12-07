@@ -89,6 +89,15 @@ export function ChatPanel({
   const wasOpenRef = useRef(open);
   const prevViewRef = useRef(view);
   const shouldAutoScrollRef = useRef(true);
+  const prevScrollStateRef = useRef<{
+    open: boolean;
+    view: "chat" | "history";
+    threadId: string | null;
+  }>({
+    open: false,
+    view: "history",
+    threadId: activeThread?.id ?? null,
+  });
 
   useEffect(() => {
     if (!open) setView("chat");
@@ -174,9 +183,30 @@ export function ChatPanel({
   }, [input, open, view]);
 
   useEffect(() => {
-    if (!open || !shouldAutoScrollRef.current) return;
-    endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth", block: "end" });
-  }, [open, messages, streaming]);
+    const prev = prevScrollStateRef.current;
+    const currentThreadId = activeThread?.id ?? null;
+    const becameOpen = open && !prev.open;
+    const enteredChatView = view === "chat" && prev.view !== "chat";
+    const threadChanged = currentThreadId !== prev.threadId;
+
+    prevScrollStateRef.current = {
+      open,
+      view,
+      threadId: currentThreadId,
+    };
+
+    if (becameOpen || enteredChatView || threadChanged) {
+      shouldAutoScrollRef.current = true;
+    }
+
+    if (!open || view !== "chat" || !shouldAutoScrollRef.current) return;
+
+    const useInstant = streaming || becameOpen || enteredChatView || threadChanged;
+    endRef.current?.scrollIntoView({
+      behavior: useInstant ? "auto" : "smooth",
+      block: "end",
+    });
+  }, [open, view, activeThread?.id, messages, streaming]);
 
   function handleMessagesScroll() {
     const el = messagesRef.current;
@@ -297,6 +327,7 @@ export function ChatPanel({
                 (view === "chat" && !activeThread && messages.length === 0)
               }
               onClick={() => {
+                shouldAutoScrollRef.current = true;
                 onNewThread();
                 setView("chat");
               }}
@@ -324,12 +355,14 @@ export function ChatPanel({
             loading={loading}
             busy={streaming || proposalActionsDisabled}
             onSelectThread={async (threadId) => {
+              shouldAutoScrollRef.current = true;
               await onSelectThread(threadId);
               setView("chat");
             }}
             onRenameThread={onRenameThread}
             onRequestDeleteThread={onRequestDeleteThread}
             onStartNewThread={() => {
+              shouldAutoScrollRef.current = true;
               onNewThread();
               setView("chat");
             }}

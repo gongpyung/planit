@@ -71,4 +71,23 @@ describe("chat thread helpers", () => {
 
     expect(removeThreadById([t1, t2], "thr-1").map((t) => t.id)).toEqual(["thr-2"]);
   });
+
+  it("sorts mixed PostgREST +00:00, variable fractional second, and .000Z timestamps chronologically", () => {
+    const baseZ = makeThread({ id: "thr-z", updatedAt: "2026-12-07T03:00:00.000Z" });
+    const postgrestFrac = makeThread({ id: "thr-pg-frac", updatedAt: "2026-12-07T03:00:00.12345+00:00" });
+    const postgrestWhole = makeThread({ id: "thr-pg-whole", updatedAt: "2026-12-07T03:00:01+00:00" });
+    const kstOffset = makeThread({ id: "thr-kst", updatedAt: "2026-12-07T12:00:02+09:00" });
+
+    let list = upsertThreadSorted([], baseZ);
+    list = upsertThreadSorted(list, postgrestWhole);
+    list = upsertThreadSorted(list, postgrestFrac);
+    list = upsertThreadSorted(list, kstOffset);
+
+    expect(list.map((t) => t.id)).toEqual([
+      "thr-kst",
+      "thr-pg-whole",
+      "thr-pg-frac",
+      "thr-z",
+    ]);
+  });
 });

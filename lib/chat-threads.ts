@@ -66,6 +66,11 @@ export function formatThreadRelativeTime(iso: string, now: Date = new Date()): s
 }
 
 function compareThreadsDesc(a: ChatThread, b: ChatThread): number {
+  const ta = Date.parse(a.updatedAt);
+  const tb = Date.parse(b.updatedAt);
+  if (Number.isFinite(ta) && Number.isFinite(tb) && tb !== ta) {
+    return tb - ta;
+  }
   const byTime = b.updatedAt.localeCompare(a.updatedAt);
   if (byTime !== 0) return byTime;
   return b.id.localeCompare(a.id);

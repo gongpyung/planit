@@ -119,7 +119,14 @@ export async function POST(request: Request) {
           warnings: result.warnings,
           createdAt,
         };
-        await chatRepo.appendTurn(tripId, targetThread.id, userMsg, assistantMsg);
+        try {
+          await chatRepo.appendTurn(tripId, targetThread.id, userMsg, assistantMsg);
+        } catch (appendError) {
+          if (!existingThread) {
+            await chatRepo.deleteThread(tripId, targetThread.id).catch(() => {});
+          }
+          throw appendError;
+        }
         const updatedThread: ChatThread = {
           ...targetThread,
           messageCount: (existingThread?.messageCount ?? 0) + 2,

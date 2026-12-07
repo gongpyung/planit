@@ -69,8 +69,12 @@ import { GET as getSharedTrip } from "@/app/api/share/[token]/route";
 const ctx = { params: Promise.resolve({ id: "trip-sapporo" }) };
 const threadCtx = { params: Promise.resolve({ id: "trip-sapporo", threadId: "thr-1" }) };
 
-function makeJsonReq(method: string, rawBody?: string) {
-  return new Request("http://localhost/api/trips/trip-sapporo", {
+function makeJsonReq(
+  method: string,
+  rawBody?: string,
+  url = "http://localhost/api/trips/trip-sapporo",
+) {
+  return new Request(url, {
     method,
     headers: rawBody !== undefined ? { "content-type": "application/json" } : undefined,
     body: method === "GET" || method === "HEAD" ? undefined : rawBody,
@@ -271,6 +275,44 @@ describe("Mode 1 API auth guards and validation", () => {
 
     mockChatRepo.listThreads.mockResolvedValueOnce([]);
     expect((await getChat(makeJsonReq("GET"), ctx)).status).toBe(200);
+
+    const thr2 = {
+      id: "thr-2",
+      tripId: "trip-sapporo",
+      title: "둘째",
+      messageCount: 2,
+      createdAt: "2026-12-07T01:00:00Z",
+      updatedAt: "2026-12-07T01:00:00Z",
+    };
+    const thr1 = {
+      id: "thr-1",
+      tripId: "trip-sapporo",
+      title: "첫째",
+      messageCount: 2,
+      createdAt: "2026-12-07T00:00:00Z",
+      updatedAt: "2026-12-07T00:00:00Z",
+    };
+    mockChatRepo.listThreads.mockResolvedValueOnce([thr2, thr1]);
+    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    const selectedChatRes = await getChat(
+      makeJsonReq("GET", undefined, "http://localhost/api/trips/trip-sapporo/chat?threadId=thr-1"),
+      ctx,
+    );
+    expect(selectedChatRes.status).toBe(200);
+    expect(await selectedChatRes.json()).toEqual({
+      threads: [thr2, thr1],
+      activeThreadId: "thr-1",
+      messages: [],
+    });
+    expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", "thr-1");
+
+    mockChatRepo.listThreads.mockResolvedValueOnce([thr2]);
+    mockChatRepo.getThread.mockResolvedValueOnce(null);
+    const missingChatRes = await getChat(
+      makeJsonReq("GET", undefined, "http://localhost/api/trips/trip-sapporo/chat?threadId=missing"),
+      ctx,
+    );
+    expect(missingChatRes.status).toBe(404);
     mockChatRepo.updateProposalStatus.mockResolvedValueOnce(undefined);
     expect(
       (await patchChat(makeJsonReq("PATCH", JSON.stringify({ messageId: "msg-2", status: "dismissed" })), ctx)).status,
