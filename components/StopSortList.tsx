@@ -6,7 +6,8 @@ import {
   useDndContext, useSensor, useSensors, type CollisionDetection,
 } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { stopKeyboardCoordinates } from "@/lib/stopKeyboard";
 import { getStopDropIndex } from "@/lib/stopOrder";
 import type { Stop } from "@/lib/types";
 
@@ -42,9 +43,7 @@ export function StopSortList({ stops, enabled, onDragStart, onReorderStop, rende
     }),
     useSensor(KeyboardSensor, {
       keyboardCodes: { start: ["Space", "Enter"], end: ["Space", "Enter"], cancel: ["Escape", "Tab"] },
-      coordinateGetter: (event, args) => {
-        if (event.code === "ArrowUp" || event.code === "ArrowDown") return sortableKeyboardCoordinates(event, args);
-      },
+      coordinateGetter: stopKeyboardCoordinates(stops),
     }),
   );
   const collide: CollisionDetection = (args) => {

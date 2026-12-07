@@ -1,3 +1,5 @@
+import { closestCenter } from "@dnd-kit/core";
+import { stopKeyboardCoordinates } from "@/lib/stopKeyboard";
 import { expect, it } from "vitest";
 import { buildStopEditOps, getStopDropIndex, getStopOrderPreview, normalizeStopFormValues } from "@/lib/stopOrder";
 import type { Day } from "@/lib/types";
@@ -74,4 +76,36 @@ it("drops only on a different Stop in the same current Day", () => {
   expect(getStopDropIndex(day.stops, "b", null)).toBeNull();
   expect(getStopDropIndex(day.stops, "b", "other-day-stop")).toBeNull();
   expect(getStopDropIndex(day.stops, "deleted-stop", "a")).toBeNull();
+});
+
+it("moves one Stop per vertical arrow across unequal heights and consumes arrows at both ends", () => {
+  const coordinates = stopKeyboardCoordinates(day.stops);
+  const rect = (top: number, height: number) => ({
+    top, height, bottom: top + height, left: 0, right: 300, width: 300,
+  });
+  const droppableRects = new Map([["a", rect(0, 400)], ["b", rect(400, 100)], ["c", rect(500, 100)]]);
+  const active = { id: "a" };
+  let over: { id: string } | null = null;
+  let collisionRect = rect(0, 400);
+  function press(code: string) {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), { code });
+    const next = coordinates(event as KeyboardEvent, {
+      active: active.id, currentCoordinates: { x: 0, y: collisionRect.top },
+      context: { over, collisionRect, droppableRects },
+    } as unknown as Parameters<typeof coordinates>[1]);
+    expect(event.defaultPrevented).toBe(true);
+    if (!next) return over?.id ?? active.id;
+    collisionRect = rect(next.y, collisionRect.height);
+    const [hit] = closestCenter({
+      active, collisionRect, droppableRects, droppableContainers: day.stops, pointerCoordinates: null,
+    } as unknown as Parameters<typeof closestCenter>[0]);
+    over = { id: String(hit.id) };
+    return over.id;
+  }
+  expect(press("ArrowDown")).toBe("b");
+  expect(press("ArrowDown")).toBe("c");
+  expect(press("ArrowDown")).toBe("c");
+  expect(press("ArrowUp")).toBe("b");
+  expect(press("ArrowUp")).toBe("a");
+  expect(press("ArrowUp")).toBe("a");
 });
