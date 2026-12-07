@@ -10,6 +10,7 @@ import {
   findTouchedStopIds,
   mergeVisitedOnly,
   readLocalVisited,
+  reconcileServerSnapshot,
   shouldRollbackPendingTravel,
   visitedLocalKey,
   visitedStopKey,
@@ -307,6 +308,78 @@ describe("client helpers", () => {
 
     // When pendingVisited is null and no pending travelModes qualify, returns original snapshot
     expect(applyPendingClientState(serverTrip, pendingTravels, null, 2)).toBe(serverTrip);
+  });
+
+  it("replays a pending Stop move and rolls it back independently of visited and travel mode", () => {
+    const move = { op: "move_stop", dayId: "d1", stopId: "s1", toIndex: 1 } as const;
+    const pendingTravels = [{ tripId: sampleTrip.id, dayId: "d1", travelMode: "transit" as const, seq: 1 }];
+
+    const updated = applyPendingClientState(sampleTrip, pendingTravels, ["d1:s2"], 0, move);
+    expect(updated.days[0].stops.map((stop) => [stop.id, stop.time]))
+      .toEqual([["s2", "12:00"], ["s1", "10:00"]]);
+    expect(updated.visited).toEqual(["d1:s2"]);
+    expect(updated.days[0].travelMode).toBe("transit");
+    expect(updated.version).toBe(sampleTrip.version);
+    expect(updated.updatedAt).toBe(sampleTrip.updatedAt);
+
+    const refreshed = { ...sampleTrip, version: 2, title: "다른 편집이 반영된 여행" };
+    const restored = applyPendingClientState(refreshed, pendingTravels, ["d1:s2"]);
+    expect(restored.days[0].stops.map((stop) => stop.id)).toEqual(["s1", "s2"]);
+    expect(restored.visited).toEqual(["d1:s2"]);
+    expect(restored.days[0].travelMode).toBe("transit");
+    expect(restored.title).toBe("다른 편집이 반영된 여행");
+    expect(restored.version).toBe(2);
+    expect(applyPendingClientState(sampleTrip, [], null, 0, { ...move, stopId: "removed" }))
+      .toBe(sampleTrip);
+  });
+
+  it("keeps visited changes confirmed while a Stop move response was in flight", () => {
+    const moveResponse = {
+      ...sampleTrip,
+      version: 2,
+      days: [{ ...sampleTrip.days[0], stops: [...sampleTrip.days[0].stops].reverse() }],
+    };
+    const confirmed = { ...sampleTrip, visited: ["d1:s2"] };
+
+    expect(reconcileServerSnapshot(moveResponse, confirmed, sampleTrip.visited, 0, 1))
+      .toEqual({ ...moveResponse, visited: ["d1:s2"] });
+    expect(reconcileServerSnapshot(moveResponse, sampleTrip, sampleTrip.visited, 0, 0)).toBe(moveResponse);
+    // A stale list request can resolve after the drag has already been acknowledged.
+    expect(reconcileServerSnapshot(sampleTrip, moveResponse, sampleTrip.visited, 0, 0)).toBe(moveResponse);
+  });
+
+  it("keeps a confirmed uncheck when a delayed response contains the intermediate check", () => {
+    const delayed = { ...sampleTrip, version: 2, visited: ["d1:s1"] };
+    const afterUncheck = { ...sampleTrip, visited: [] };
+    expect(reconcileServerSnapshot(delayed, afterUncheck, sampleTrip.visited, 0, 2))
+      .toEqual({ ...delayed, visited: [] });
+  });
+
+  it("keeps another editor's visited change seen by a refresh before a delayed drag response", () => {
+    const delayedDrag = {
+      ...sampleTrip,
+      version: 2,
+      days: [{ ...sampleTrip.days[0], stops: [...sampleTrip.days[0].stops].reverse() }],
+    };
+    const refreshed = { ...delayedDrag, visited: ["d1:s1"] };
+    const confirmed = reconcileServerSnapshot(refreshed, sampleTrip, sampleTrip.visited, 1, 1);
+    expect(confirmed.visited).toEqual(["d1:s1"]);
+    expect(reconcileServerSnapshot(delayedDrag, confirmed, sampleTrip.visited, 1, 1))
+      .toEqual({ ...delayedDrag, visited: ["d1:s1"] });
+  });
+
+  it("takes the remote uncheck from the newer of two concurrent list refreshes", () => {
+    const first = { ...sampleTrip, version: 2, visited: ["d1:s1"] };
+    const second = { ...sampleTrip, version: 3, visited: [], title: "새 일정" };
+    const confirmed = reconcileServerSnapshot(first, sampleTrip, sampleTrip.visited, 0, 0);
+    expect(confirmed.visited).toEqual(["d1:s1"]);
+    expect(reconcileServerSnapshot(second, confirmed, sampleTrip.visited, 0, 0)).toBe(second);
+  });
+
+  it("accepts server visited changes after a refresh with the original visited entries", () => {
+    const refreshed = { ...sampleTrip, visited: [...sampleTrip.visited] };
+    const moveResponse = { ...sampleTrip, version: 2, visited: ["d1:s1"] };
+    expect(reconcileServerSnapshot(moveResponse, refreshed, sampleTrip.visited, 1, 1)).toBe(moveResponse);
   });
 
   it("decides optimistic travelMode rollback across 409 refresh, non-409 failure, and newer pending taps", () => {

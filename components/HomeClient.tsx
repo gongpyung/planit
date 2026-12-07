@@ -11,7 +11,7 @@ import { Modal } from "@/components/Modal";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { PasscodeModal } from "@/components/PasscodeModal";
 import { ShareModal } from "@/components/ShareModal";
-import { StopDialog, type StopFormValues } from "@/components/StopDialog";
+import { StopDialog } from "@/components/StopDialog";
 import {
   FlightDialog,
   HotelDialog,
@@ -37,6 +37,7 @@ import {
   toIso,
   tripDisplayTitle,
 } from "@/lib/format";
+import { buildStopEditOps, type StopFormValues } from "@/lib/stopOrder";
 import { LABELS } from "@/lib/labels";
 import type {
   ChecklistItem,
@@ -59,14 +60,7 @@ import {
 type ActiveEditDialog =
   | { kind: "trip"; mode: "create" | "edit" }
   | { kind: "stop"; mode: "add"; dayId: string }
-  | {
-      kind: "stop";
-      mode: "edit";
-      dayId: string;
-      stop: Stop;
-      stopIndex: number;
-      totalStops: number;
-    }
+  | { kind: "stop"; mode: "edit"; dayId: string; stop: Stop }
   | { kind: "flight"; mode: "add" }
   | { kind: "flight"; mode: "edit"; flight: FlightLeg }
   | { kind: "hotel" }
@@ -148,10 +142,10 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   activeTripIdRef.current = activeTrip?.id;
 
   const showToast = useCallback(
-    (message: string, options?: { canUndo?: boolean; proposalMessageId?: string }) => {
+    (message: string, options?: { canUndo?: boolean; proposalMessageId?: string; tripId?: string }) => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       const id = Date.now();
-      setToast({ id, message, ...options, tripId: activeTripIdRef.current });
+      setToast({ id, message, tripId: activeTripIdRef.current, ...options });
       toastTimerRef.current = window.setTimeout(() => {
         setToast((prev) => (prev?.id === id ? null : prev));
       }, 4500);
@@ -555,7 +549,24 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     }
   }
 
-  async function handleSaveStop(values: StopFormValues) {
+  async function handleReorderStop(dayId: string, stopId: string, toIndex: number) {
+    if (!activeTrip || !canEditTrip || busy || chat.applyingProposalId) return;
+    const day = activeTrip.days.find((day) => day.id === dayId);
+    const stop = day?.stops.find((stop) => stop.id === stopId);
+    if (!day || !stop || !Number.isInteger(toIndex)) return;
+    if (toIndex < 0 || toIndex >= day.stops.length || day.stops[toIndex].id === stopId) return;
+    const tripId = activeTrip.id;
+    try {
+      await applyManualOps(tripId, [{ op: "move_stop", dayId, stopId, toIndex }], {
+        label: `${stop.name} 순서 이동`, optimisticMove: true,
+      });
+      showToast(`‘${stop.name}’ 순서를 옮겼습니다.`, { canUndo: true, tripId });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "장소 순서를 변경하지 못했습니다.", { tripId });
+    }
+  }
+
+  async function handleSaveStop(values: StopFormValues, toIndex?: number) {
     if (!activeTrip || !canEditTrip || activeDialog?.kind !== "stop") return;
 
     if (activeDialog.mode === "add") {
@@ -575,20 +586,18 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       return;
     }
 
-    const result = await applyManualOps(
-      activeTrip.id,
-      [
-        {
-          op: "update_stop",
-          dayId: activeDialog.dayId,
-          stopId: activeDialog.stop.id,
-          patch: values,
-        },
-      ],
-      { label: `${values.name} 수정` },
-    );
+    if (!stopDialogDay) throw new Error("수정할 장소를 찾을 수 없습니다.");
+    const ops = buildStopEditOps(stopDialogDay, activeDialog.stop, values, toIndex);
+    if (!ops.length) return;
+    const movedOnly = ops[0].op === "move_stop";
+    const result = await applyManualOps(activeTrip.id, ops, {
+      label: movedOnly ? `${values.name} 순서 이동` : `${values.name} 수정`,
+    });
     flashStops(result.touchedStopIds);
-    showToast(`‘${values.name}’ 장소를 수정했습니다.`, { canUndo: true });
+    showToast(
+      movedOnly ? `‘${values.name}’ 순서를 옮겼습니다.` : `‘${values.name}’ 장소를 수정했습니다.`,
+      { canUndo: true },
+    );
   }
 
   function requestDeleteStop() {
@@ -615,26 +624,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         showToast(`‘${stop.name}’ 장소를 삭제했습니다.`, { canUndo: true });
       },
     });
-  }
-
-  async function handleMoveStop(direction: "up" | "down") {
-    if (
-      !activeTrip ||
-      !canEditTrip ||
-      activeDialog?.kind !== "stop" ||
-      activeDialog.mode !== "edit"
-    ) {
-      return;
-    }
-    const { dayId, stop, stopIndex } = activeDialog;
-    const toIndex = direction === "up" ? stopIndex - 1 : stopIndex + 1;
-    const result = await applyManualOps(
-      activeTrip.id,
-      [{ op: "move_stop", dayId, stopId: stop.id, toIndex }],
-      { label: `${stop.name} 순서 이동` },
-    );
-    flashStops(result.touchedStopIds);
-    showToast(`‘${stop.name}’ 순서를 옮겼습니다.`, { canUndo: true });
   }
 
   async function handleSaveFlight(values: FlightFormValues) {
@@ -868,9 +857,9 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     done: checkedChecklistIds.length,
     total: checklistItems.length,
   };
-  const stopDialogDayTitle =
+  const stopDialogDay =
     activeDialog?.kind === "stop"
-      ? activeTrip.days.find((d) => d.id === activeDialog.dayId)?.title
+      ? activeTrip.days.find((d) => d.id === activeDialog.dayId)
       : undefined;
 
   return (
@@ -974,19 +963,14 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
                 visited={visitedList}
                 flashingStopIds={flashingStopIds}
                 isEditor={canEditTrip}
+                onReorderStop={handleReorderStop}
+                reorderDisabled={busy || Boolean(chat.applyingProposalId)}
                 onSelectStop={handleSelectStop}
                 onCloseInlineMap={() => setInlineMapStop(null)}
                 onToggleVisited={(dayId, stopId) => void handleToggleVisited(dayId, stopId)}
                 onAddStop={(dayId) => setActiveDialog({ kind: "stop", mode: "add", dayId })}
-                onEditStop={(dayId, stop, stopIndex, totalStops) =>
-                  setActiveDialog({
-                    kind: "stop",
-                    mode: "edit",
-                    dayId,
-                    stop,
-                    stopIndex,
-                    totalStops,
-                  })
+                onEditStop={(dayId, stop) =>
+                  setActiveDialog({ kind: "stop", mode: "edit", dayId, stop })
                 }
                 onChangeTravelMode={(dayId, mode) => void handleChangeTravelMode(dayId, mode)}
                 onDeleteDay={requestDeleteDay}
@@ -1072,29 +1056,15 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       <StopDialog
         open={activeDialog?.kind === "stop"}
         mode={activeDialog?.kind === "stop" ? activeDialog.mode : "add"}
-        dayTitle={stopDialogDayTitle}
+        dayTitle={stopDialogDay?.title}
+        dayStops={stopDialogDay?.stops}
         stop={activeDialog?.kind === "stop" && activeDialog.mode === "edit" ? activeDialog.stop : null}
-        stopIndex={
-          activeDialog?.kind === "stop" && activeDialog.mode === "edit"
-            ? activeDialog.stopIndex
-            : undefined
-        }
-        totalStops={
-          activeDialog?.kind === "stop" && activeDialog.mode === "edit"
-            ? activeDialog.totalStops
-            : undefined
-        }
         busy={busy}
         onClose={() => setActiveDialog(null)}
         onSave={handleSaveStop}
         onDelete={
           activeDialog?.kind === "stop" && activeDialog.mode === "edit"
             ? requestDeleteStop
-            : undefined
-        }
-        onMove={
-          activeDialog?.kind === "stop" && activeDialog.mode === "edit"
-            ? handleMoveStop
             : undefined
         }
       />

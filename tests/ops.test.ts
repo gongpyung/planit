@@ -76,6 +76,87 @@ describe("ops engine", () => {
     expect(res.trip.days[0].stops[0].time).toBe("");
   });
 
+  describe("Stop placement", () => {
+    function withStopTimes(times: string[]): Trip {
+      const [day, ...otherDays] = baseTrip.days;
+      const stops = times.map((time, index) => ({
+        ...day.stops[0],
+        id: `s${index + 1}`,
+        time,
+      }));
+      return { ...baseTrip, days: [{ ...day, stops }, ...otherDays] };
+    }
+
+    function addTimes(existing: string[], time: string, index?: number): string[] {
+      const trip = withStopTimes(existing);
+      const { ops, dropped } = normalizeOps(
+        [{ op: "add_stop", dayId: "d1", stop: { name: "새 장소", time }, index }],
+        trip,
+      );
+      expect(dropped).toEqual([]);
+      return applyOps(trip, ops).trip.days[0].stops.map((stop) => stop.time);
+    }
+
+    it("uses the start of a time range and keeps equal times in sequence", () => {
+      expect(addTimes(["09:00", "선택", "11:30-13:00"], "9:30"))
+        .toEqual(["09:00", "선택", "9:30", "11:30-13:00"]);
+      expect(addTimes(["11:30-13:00", "12:00"], "오전 11시 30분"))
+        .toEqual(["11:30-13:00", "오전 11시 30분", "12:00"]);
+      expect(addTimes(["  10:00  "], "09:30-10:30"))
+        .toEqual(["09:30-10:30", "  10:00  "]);
+    });
+
+    it("places Korean midnight and noon by their clock times", () => {
+      expect(addTimes(["00:15", "12:30", "21:00-22:00"], "오전 12시"))
+        .toEqual(["오전 12시", "00:15", "12:30", "21:00-22:00"]);
+      expect(addTimes(["00:15", "12:30", "21:00-22:00"], "오후 12시"))
+        .toEqual(["00:15", "오후 12시", "12:30", "21:00-22:00"]);
+    });
+
+    it("inserts before the first strictly later Stop in Manual order", () => {
+      expect(addTimes(["18:00", "09:00", "밤"], "15:00"))
+        .toEqual(["15:00", "18:00", "09:00", "밤"]);
+      expect(addTimes(["18:00", "15:00"], "오후 3시"))
+        .toEqual(["오후 3시", "18:00", "15:00"]);
+    });
+
+    it("appends when there is no later Stop", () => {
+      expect(addTimes(["09:00", "자유"], "22:00")).toEqual(["09:00", "자유", "22:00"]);
+      expect(addTimes([], "일몰 전")).toEqual(["일몰 전"]);
+    });
+
+    it("clamps an explicit index and uses it for placement", () => {
+      expect(addTimes(["09:00"], "22:00", -5)).toEqual(["22:00", "09:00"]);
+      expect(addTimes(["09:00"], "08:00", 99)).toEqual(["09:00", "08:00"]);
+    });
+
+    it.each(["", "밤", "오후", "자유", "일몰 전", "24:00", "09:60", "오후 0시", "오전 9시 60분", "09:00 예약"])(
+      "ignores unparseable time %j for placement",
+      (time) => {
+        expect(addTimes(["10:00"], time)).toEqual(["10:00", time]);
+        expect(addTimes([time, "10:00"], "08:00")).toEqual([time, "08:00", "10:00"]);
+      },
+    );
+
+    it("preserves Manual order on time edits and preserves time labels on moves", () => {
+      const trip = withStopTimes(["09:00", "18:00"]);
+      const { ops: editOps } = normalizeOps(
+        [{ op: "update_stop", dayId: "d1", stopId: "s1", patch: { time: "23:00" } }],
+        trip,
+      );
+      const edited = applyOps(trip, editOps).trip;
+      expect(edited.days[0].stops.map((stop) => stop.id)).toEqual(["s1", "s2"]);
+
+      const { ops: moveOps } = normalizeOps(
+        [{ op: "move_stop", dayId: "d1", stopId: "s1", toIndex: 1 }],
+        edited,
+      );
+      const movedStops = applyOps(edited, moveOps).trip.days[0].stops;
+      expect(movedStops.map((stop) => stop.id)).toEqual(["s2", "s1"]);
+      expect(movedStops.map((stop) => stop.time)).toEqual(["18:00", "23:00"]);
+    });
+  });
+
   it("enforces stopsPerDay cumulatively across multiple add_stop ops", () => {
     const raw = Array.from({ length: 26 }, (_, i) => ({
       op: "add_stop",

@@ -663,6 +663,20 @@ textarea:focus-visible {
   background: var(--accent-soft);
 }
 
+.stop-order-preview {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--surface-soft);
+  border-radius: var(--radius-card);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.stop-order-preview strong {
+  color: var(--ink);
+}
+
 .stop-dialog-actions {
   display: flex;
   flex-wrap: wrap;

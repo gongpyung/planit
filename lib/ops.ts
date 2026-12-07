@@ -800,6 +800,34 @@ function coerceCollection<T>(
     .filter((item): item is T => item !== null);
 }
 
+function parseStopTimeMinutes(time: string): number | null {
+  const label = time.trim();
+  const clock = /^(\d{1,2}):(\d{2})(?:\s*-.+)?$/.exec(label);
+  if (clock) {
+    const hours = Number(clock[1]);
+    const minutes = Number(clock[2]);
+    return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null;
+  }
+
+  const korean = /^(오전|오후)\s*(\d{1,2})시(?:\s*(\d{1,2})분)?$/.exec(label);
+  if (!korean) return null;
+  const hours = Number(korean[2]);
+  const minutes = Number(korean[3] ?? 0);
+  if (hours < 1 || hours > 12 || minutes > 59) return null;
+  const periodOffset = korean[1] === "오후" ? 12 : 0;
+  return ((hours % 12) + periodOffset) * 60 + minutes;
+}
+
+function getStopInsertionIndex(stops: readonly Stop[], time: string): number {
+  const minutes = parseStopTimeMinutes(time);
+  if (minutes === null) return stops.length;
+  const index = stops.findIndex((stop) => {
+    const stopMinutes = parseStopTimeMinutes(stop.time);
+    return stopMinutes !== null && stopMinutes > minutes;
+  });
+  return index === -1 ? stops.length : index;
+}
+
 export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
   let working = trip;
   let applied = 0;
@@ -814,9 +842,8 @@ export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
       case "add_stop": {
         if (dayIndex < 0) break;
         const day = working.days[dayIndex];
-        const stops = [...day.stops];
-        const index = op.index === undefined ? stops.length : Math.min(Math.max(op.index, 0), stops.length);
-        stops.splice(index, 0, op.stop);
+        const index = op.index === undefined ? getStopInsertionIndex(day.stops, op.stop.time) : op.index;
+        const stops = insertItem(day.stops, op.stop, index);
         const days = [...working.days];
         days[dayIndex] = { ...day, stops };
         working = { ...working, days };

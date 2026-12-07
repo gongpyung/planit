@@ -12,6 +12,8 @@
   .map-panel,
   .category-filter,
   .stop-check,
+  .stop-drag-handle,
+  .stop-drag-overlay,
   .compact-link,
   .map-open-link,
   .route-link,
@@ -132,7 +134,17 @@
     font-size: 8pt;
   }
 
+  .stop-row.is-drag-slot {
+    outline: 0;
+    background: var(--surface);
+  }
+
+  .stop-row.is-drag-slot > * {
+    opacity: 1;
+  }
+
   .stop-row {
+    transform: none !important;
     display: block;
     border-bottom: 1pt solid var(--line);
   }

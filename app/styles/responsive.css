@@ -415,3 +415,10 @@
     transition: none !important;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .stop-row.has-drag-handle,
+  .stop-drag-overlay {
+    transition: none !important;
+  }
+}
