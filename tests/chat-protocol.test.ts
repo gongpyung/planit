@@ -3,6 +3,7 @@ import {
   completeStreamingTurn,
   DEFAULT_TURN_FALLBACK,
   encodeSseEvent,
+  extractDoneThread,
   parseSseBuffer,
   reduceStreamingTurn,
   resolveAssistantFallbackContent,
@@ -226,5 +227,19 @@ describe("chat stream protocol & state machine", () => {
       expect(next.assistantId).toBe("msg-local-1");
       expect(next.messages[1].proposal).toBeUndefined();
     }
+  });
+
+  it("extracts ChatThread summary from done SSE events and ignores invalid payloads", () => {
+    const thread = {
+      id: "thr-1",
+      tripId: "trip-sapporo",
+      title: "삿포로 맛집 찾아줘",
+      messageCount: 2,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    };
+    expect(extractDoneThread({ event: "done", data: { messageId: "m-1", thread } })).toEqual(thread);
+    expect(extractDoneThread({ event: "done", data: { messageId: "m-1" } })).toBeNull();
+    expect(extractDoneThread({ event: "delta", data: { text: "hi" } })).toBeNull();
   });
 });

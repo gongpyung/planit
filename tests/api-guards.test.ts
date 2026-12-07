@@ -20,9 +20,12 @@ const { mockIsEditorRequest, mockTripsRepo, mockChatRepo } = vi.hoisted(() => ({
     getTripByShareToken: vi.fn(),
   },
   mockChatRepo: {
+    listThreads: vi.fn(),
+    getThread: vi.fn(),
+    renameThread: vi.fn(),
+    deleteThread: vi.fn(),
     listMessages: vi.fn(),
     updateProposalStatus: vi.fn(),
-    clearMessages: vi.fn(),
   },
 }));
 
@@ -55,11 +58,16 @@ import {
 import {
   GET as getChat,
   PATCH as patchChat,
-  DELETE as clearChat,
 } from "@/app/api/trips/[id]/chat/route";
+import {
+  GET as getChatThread,
+  PATCH as renameChatThread,
+  DELETE as deleteChatThread,
+} from "@/app/api/trips/[id]/chat/[threadId]/route";
 import { GET as getSharedTrip } from "@/app/api/share/[token]/route";
 
 const ctx = { params: Promise.resolve({ id: "trip-sapporo" }) };
+const threadCtx = { params: Promise.resolve({ id: "trip-sapporo", threadId: "thr-1" }) };
 
 function makeJsonReq(method: string, rawBody?: string) {
   return new Request("http://localhost/api/trips/trip-sapporo", {
@@ -89,7 +97,9 @@ describe("Mode 1 API auth guards and validation", () => {
     expect((await revokeShareLink(req, ctx)).status).toBe(401);
     expect((await getChat(req, ctx)).status).toBe(401);
     expect((await patchChat(req, ctx)).status).toBe(401);
-    expect((await clearChat(req, ctx)).status).toBe(401);
+    expect((await getChatThread(req, threadCtx)).status).toBe(401);
+    expect((await renameChatThread(req, threadCtx)).status).toBe(401);
+    expect((await deleteChatThread(req, threadCtx)).status).toBe(401);
   });
 
   it("returns 400 on null, array, primitive, or invalid JSON bodies across all POST/PATCH/DELETE JSON routes", async () => {
@@ -103,7 +113,11 @@ describe("Mode 1 API auth guards and validation", () => {
       expect((await saveVisited(makeJsonReq("PATCH", payload), ctx)).status).toBe(400);
       expect((await revokeShareLink(makeJsonReq("DELETE", payload), ctx)).status).toBe(400);
       expect((await patchChat(makeJsonReq("PATCH", payload), ctx)).status).toBe(400);
+      expect((await renameChatThread(makeJsonReq("PATCH", payload), threadCtx)).status).toBe(400);
     }
+    expect(
+      (await renameChatThread(makeJsonReq("PATCH", JSON.stringify({ title: "   " })), threadCtx)).status,
+    ).toBe(400);
   });
 
   it("returns 409 on version conflicts and 404 when trip/revision/share token is missing", async () => {
@@ -255,18 +269,50 @@ describe("Mode 1 API auth guards and validation", () => {
     mockTripsRepo.revokeShareLink.mockResolvedValueOnce(undefined);
     expect((await revokeShareLink(makeJsonReq("DELETE", JSON.stringify({ token: "tok-1" })), ctx)).status).toBe(200);
 
-    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    mockChatRepo.listThreads.mockResolvedValueOnce([]);
     expect((await getChat(makeJsonReq("GET"), ctx)).status).toBe(200);
     mockChatRepo.updateProposalStatus.mockResolvedValueOnce(undefined);
     expect(
       (await patchChat(makeJsonReq("PATCH", JSON.stringify({ messageId: "msg-2", status: "dismissed" })), ctx)).status,
     ).toBe(200);
-    mockChatRepo.clearMessages.mockResolvedValueOnce(undefined);
-    expect((await clearChat(makeJsonReq("DELETE"), ctx)).status).toBe(200);
+    mockChatRepo.getThread.mockResolvedValueOnce({
+      id: "thr-1",
+      tripId: "trip-sapporo",
+      title: "기존",
+      messageCount: 0,
+      createdAt: "2026-12-07T00:00:00Z",
+      updatedAt: "2026-12-07T00:00:00Z",
+    });
+    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    expect((await getChatThread(makeJsonReq("GET"), threadCtx)).status).toBe(200);
+    mockChatRepo.renameThread.mockResolvedValueOnce({
+      id: "thr-1",
+      tripId: "trip-sapporo",
+      title: "새 이름",
+      messageCount: 0,
+      createdAt: "2026-12-07T00:00:00Z",
+      updatedAt: "2026-12-07T00:00:00Z",
+    });
+    expect(
+      (await renameChatThread(makeJsonReq("PATCH", JSON.stringify({ title: "새 이름" })), threadCtx)).status,
+    ).toBe(200);
+    mockChatRepo.deleteThread.mockResolvedValueOnce(undefined);
+    expect((await deleteChatThread(makeJsonReq("DELETE"), threadCtx)).status).toBe(200);
   });
 
-  it("returns 404 when the chat message has no stored proposal", async () => {
+  it("returns 404 when chat thread is missing or chat message has no stored proposal", async () => {
     mockIsEditorRequest.mockResolvedValue(true);
+    mockChatRepo.getThread.mockResolvedValueOnce(null);
+    expect((await getChatThread(makeJsonReq("GET"), threadCtx)).status).toBe(404);
+
+    mockChatRepo.renameThread.mockRejectedValueOnce(new NotFoundError("대화 기록을 찾을 수 없습니다."));
+    expect(
+      (await renameChatThread(makeJsonReq("PATCH", JSON.stringify({ title: "새 이름" })), threadCtx)).status,
+    ).toBe(404);
+
+    mockChatRepo.deleteThread.mockRejectedValueOnce(new NotFoundError("대화 기록을 찾을 수 없습니다."));
+    expect((await deleteChatThread(makeJsonReq("DELETE"), threadCtx)).status).toBe(404);
+
     mockChatRepo.updateProposalStatus.mockRejectedValueOnce(
       new NotFoundError("제안 메시지를 찾을 수 없습니다."),
     );

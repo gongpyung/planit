@@ -1,6 +1,7 @@
 import type {
   AgentStep,
   ChatMessage,
+  ChatThread,
   ClarificationRequest,
   PatchProposal,
   PlaceCard,
@@ -25,6 +26,7 @@ export type AgentEvent =
         content?: string;
         steps?: AgentStep[];
         warnings?: string[];
+        thread?: ChatThread;
       };
     }
   | { event: "error"; data: { message: string } };
@@ -325,5 +327,29 @@ export function completeStreamingTurn(
       if (!hasAssistantContent(m)) return m;
       return { ...m, content: resolveAssistantFallbackContent(m) };
     }),
+  };
+}
+
+export function extractDoneThread(sse: SseEvent): ChatThread | null {
+  if (sse.event !== "done" || !isPlainObject(sse.data)) return null;
+  const candidate = sse.data.thread;
+  if (!isPlainObject(candidate)) return null;
+  if (
+    typeof candidate.id !== "string" ||
+    typeof candidate.tripId !== "string" ||
+    typeof candidate.title !== "string" ||
+    typeof candidate.messageCount !== "number" ||
+    typeof candidate.createdAt !== "string" ||
+    typeof candidate.updatedAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: candidate.id,
+    tripId: candidate.tripId,
+    title: candidate.title,
+    messageCount: candidate.messageCount,
+    createdAt: candidate.createdAt,
+    updatedAt: candidate.updatedAt,
   };
 }

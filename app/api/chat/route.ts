@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { runAgentTurn } from "@/lib/ai/agent";
 import { encodeSseEvent, type AgentEmitter } from "@/lib/ai/protocol";
 import { PayloadTooLargeError, readJsonObject, repoErrorResponse, requireEditor } from "@/lib/api";
+import { buildAutoThreadTitle } from "@/lib/chat-threads";
 import { defaultChatRepo } from "@/lib/db/chat";
 import { defaultTripsRepo } from "@/lib/db/trips";
 import { isPastTrip } from "@/lib/format";
 import { newId } from "@/lib/ids";
+import type { ChatMessage, ChatThread } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -31,6 +33,8 @@ export async function POST(request: Request) {
   }
 
   const tripId = typeof body.tripId === "string" ? body.tripId.trim() : "";
+  const threadId =
+    typeof body.threadId === "string" && body.threadId.trim() ? body.threadId.trim() : null;
   const message =
     typeof body.message === "string" ? body.message.trim().slice(0, MAX_MESSAGE_CHARS) : "";
   if (!tripId || !message) {
@@ -47,12 +51,19 @@ export async function POST(request: Request) {
 
   let trip;
   let chatRepo;
-  let history;
+  let existingThread: ChatThread | null = null;
+  let history: ChatMessage[] = [];
   try {
     trip = await defaultTripsRepo().getTrip(tripId);
     if (!trip) return NextResponse.json({ error: "여행을 찾을 수 없습니다." }, { status: 404 });
     chatRepo = defaultChatRepo();
-    history = await chatRepo.listMessages(tripId, 12);
+    if (threadId) {
+      existingThread = await chatRepo.getThread(tripId, threadId);
+      if (!existingThread) {
+        return NextResponse.json({ error: "대화 기록을 찾을 수 없습니다." }, { status: 404 });
+      }
+      history = await chatRepo.listMessages(tripId, existingThread.id, 12);
+    }
   } catch (error) {
     return repoErrorResponse(error, "대화 준비 중 오류가 발생했습니다.");
   }
@@ -85,15 +96,20 @@ export async function POST(request: Request) {
         });
         if (closed || abortController.signal.aborted) return;
         const createdAt = new Date().toISOString();
-        const userMsg = {
+        const targetThread =
+          existingThread ??
+          (await chatRepo.createThread(tripId, buildAutoThreadTitle(message), createdAt));
+        const userMsg: ChatMessage = {
           id: newId("msg"),
-          role: "user" as const,
+          threadId: targetThread.id,
+          role: "user",
           content: message,
           createdAt,
         };
-        const assistantMsg = {
+        const assistantMsg: ChatMessage = {
           id: result.messageId,
-          role: "assistant" as const,
+          threadId: targetThread.id,
+          role: "assistant",
           content: result.content,
           steps: result.steps,
           sources: result.sources,
@@ -103,12 +119,18 @@ export async function POST(request: Request) {
           warnings: result.warnings,
           createdAt,
         };
-        await chatRepo.appendTurn(tripId, userMsg, assistantMsg);
+        await chatRepo.appendTurn(tripId, targetThread.id, userMsg, assistantMsg);
+        const updatedThread: ChatThread = {
+          ...targetThread,
+          messageCount: (existingThread?.messageCount ?? 0) + 2,
+          updatedAt: createdAt,
+        };
         emit("done", {
           messageId: result.messageId,
           content: result.content,
           steps: result.steps,
           warnings: result.warnings,
+          thread: updatedThread,
         });
       } catch (err) {
         if (!closed && !abortController.signal.aborted) {

@@ -7,6 +7,8 @@ const { mockIsEditorRequest, mockTripsRepo, mockChatRepo, mockRunAgentTurn } = v
     getTrip: vi.fn(),
   },
   mockChatRepo: {
+    getThread: vi.fn(),
+    createThread: vi.fn(),
     listMessages: vi.fn(),
     appendTurn: vi.fn(),
   },
@@ -1099,9 +1101,19 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockChatRepo.getThread.mockResolvedValueOnce({
+      id: "thr-1",
+      tripId: "trip-sapporo",
+      title: "기존 대화",
+      messageCount: 0,
+      createdAt: "2026-12-06T00:00:00.000Z",
+      updatedAt: "2026-12-06T00:00:00.000Z",
+    });
     mockChatRepo.listMessages.mockRejectedValueOnce(new Error("database unavailable"));
 
-    const res = await POST(makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "추천해줘" })));
+    const res = await POST(
+      makeChatReq(JSON.stringify({ tripId: "trip-sapporo", threadId: "thr-1", message: "추천해줘" })),
+    );
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "대화 준비 중 오류가 발생했습니다." });
     expect(mockRunAgentTurn).not.toHaveBeenCalled();
@@ -1111,7 +1123,14 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
-    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    mockChatRepo.createThread.mockResolvedValueOnce({
+      id: "thr-1",
+      tripId: "trip-sapporo",
+      title: "추천해줘",
+      messageCount: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
     mockChatRepo.appendTurn.mockResolvedValue(undefined);
     mockRunAgentTurn.mockImplementationOnce(async ({ emit }) => {
       emit("delta", { text: "삿포로 일정을 확인했어요." });
@@ -1135,6 +1154,7 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     expect(mockChatRepo.appendTurn).toHaveBeenCalledTimes(1);
     expect(mockChatRepo.appendTurn).toHaveBeenCalledWith(
       "trip-sapporo",
+      "thr-1",
       expect.objectContaining({ role: "user", content: "추천해줘" }),
       expect.objectContaining({
         id: "msg-assistant-1",
@@ -1148,7 +1168,6 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
-    mockChatRepo.listMessages.mockResolvedValueOnce([]);
     mockRunAgentTurn.mockRejectedValueOnce(new Error("Gemini upstream failed"));
 
     const res = await POST(makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "추천해줘" })));
@@ -1164,7 +1183,6 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
-    mockChatRepo.listMessages.mockResolvedValueOnce([]);
 
     let receivedSignal: AbortSignal | undefined;
     let resolveTurn!: () => void;
@@ -1209,6 +1227,14 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockChatRepo.getThread.mockResolvedValueOnce({
+      id: "thr-1",
+      tripId: "trip-sapporo",
+      title: "기존 대화",
+      messageCount: 2,
+      createdAt: "2026-12-06T00:00:00.000Z",
+      updatedAt: "2026-12-06T00:00:00.000Z",
+    });
     mockChatRepo.listMessages.mockResolvedValueOnce(history);
     mockChatRepo.appendTurn.mockResolvedValue(undefined);
     mockRunAgentTurn.mockResolvedValueOnce({
@@ -1221,12 +1247,12 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     });
 
     const res = await POST(
-      makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "스프카레" })),
+      makeChatReq(JSON.stringify({ tripId: "trip-sapporo", threadId: "thr-1", message: "스프카레" })),
     );
     expect(res.status).toBe(200);
     await res.text();
 
-    expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", 12);
+    expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", "thr-1", 12);
     expect(mockRunAgentTurn).toHaveBeenCalledTimes(1);
     expect(mockRunAgentTurn.mock.calls[0][0]).toMatchObject({ history, userMessage: "스프카레" });
   });
@@ -1234,7 +1260,14 @@ describe("POST /api/chat route guards and SSE streaming", () => {
   it("passes readOnly=true to runAgentTurn for past trips and readOnly=false for upcoming trips", async () => {
     mockIsEditorRequest.mockResolvedValue(true);
     process.env.GEMINI_API_KEY = "test-key";
-    mockChatRepo.listMessages.mockResolvedValue([]);
+    mockChatRepo.createThread.mockResolvedValue({
+      id: "thr-ro",
+      tripId: "trip-sydney",
+      title: "요약해줘",
+      messageCount: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
     mockChatRepo.appendTurn.mockResolvedValue(undefined);
     mockRunAgentTurn.mockResolvedValue({
       messageId: "msg-ro",
