@@ -84,7 +84,10 @@ export function ChatPanel({
   const messagesRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const historyBackRef = useRef<HTMLButtonElement>(null);
+  const historyBtnRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(open);
+  const prevViewRef = useRef(view);
   const shouldAutoScrollRef = useRef(true);
 
   useEffect(() => {
@@ -94,6 +97,34 @@ export function ChatPanel({
   useEffect(() => {
     setView("chat");
   }, [trip?.id]);
+
+  useEffect(() => {
+    const prevView = prevViewRef.current;
+    prevViewRef.current = view;
+    if (!open || prevView === view) return;
+
+    if (view === "history") {
+      if (historyBackRef.current) {
+        historyBackRef.current.focus();
+      } else {
+        panelRef.current?.focus();
+      }
+      return;
+    }
+
+    if (historyBtnRef.current && !historyBtnRef.current.disabled) {
+      historyBtnRef.current.focus();
+    } else if (
+      typeof window !== "undefined" &&
+      !window.matchMedia?.("(pointer: coarse)").matches &&
+      inputRef.current &&
+      !inputRef.current.disabled
+    ) {
+      inputRef.current.focus();
+    } else {
+      panelRef.current?.focus();
+    }
+  }, [view, open]);
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -209,7 +240,9 @@ export function ChatPanel({
         aria-hidden={!open}
         inert={!open}
         onKeyDown={(event) => {
+          if (event.defaultPrevented) return;
           if (open && event.key === "Escape" && !event.nativeEvent.isComposing) {
+            if (!panelRef.current?.contains(event.target as Node)) return;
             if (view === "history") {
               setView("chat");
             } else {
@@ -223,6 +256,7 @@ export function ChatPanel({
             {view === "history" ? (
               <>
                 <button
+                  ref={historyBackRef}
                   type="button"
                   className="chat-panel__icon-btn"
                   onClick={() => setView("chat")}
@@ -242,6 +276,7 @@ export function ChatPanel({
           <div className="chat-panel__header-actions">
             {view === "chat" ? (
               <button
+                ref={historyBtnRef}
                 type="button"
                 className="chat-panel__icon-btn"
                 disabled={streaming || proposalActionsDisabled || !trip}
