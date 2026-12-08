@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { createChatRepo } from "@/lib/db/chat";
 import {
   ConflictError,
   createTripsRepo,
@@ -378,48 +377,6 @@ describe("trips repository", () => {
     expect(shared?.id).toBe("trip-sydney");
     await repo.revokeShareLink("trip-sydney", link.token);
     expect(await repo.getTripByShareToken(link.token)).toBeNull();
-  });
-
-  it("propagates select and update errors in chatRepo.updateProposalStatus", async () => {
-    const selectErrDb = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({ data: null, error: new Error("select failed") }),
-            }),
-          }),
-        }),
-      }),
-    } as any;
-    await expect(
-      createChatRepo(selectErrDb).updateProposalStatus("trip-1", "msg-1", "applied"),
-    ).rejects.toThrow("select failed");
-
-    const updateErrDb = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: {
-                  proposal: { id: "prop-1", summary: "테스트", ops: [], status: "pending" },
-                },
-                error: null,
-              }),
-            }),
-          }),
-        }),
-        update: () => ({
-          eq: () => ({
-            eq: async () => ({ error: new Error("update failed") }),
-          }),
-        }),
-      }),
-    } as any;
-    await expect(
-      createChatRepo(updateErrDb).updateProposalStatus("trip-1", "msg-1", "applied"),
-    ).rejects.toThrow("update failed");
   });
 
   it("propagates undo_trip_revision RPC error and leaves trips and revisions untouched", async () => {

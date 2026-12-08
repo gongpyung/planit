@@ -104,43 +104,6 @@ describe("chat repository", () => {
     await expect(repo.getThread("trip-1", "missing")).resolves.toBeNull();
   });
 
-  it("creates a thread with a generated thr- id and zero messageCount", async () => {
-    const now = "2026-12-07T03:00:00.000Z";
-    const { repo, fetch } = createSequencedRepo([
-      {
-        body: {
-          id: "thr-created",
-          trip_id: "trip-1",
-          title: "새 대화 제목",
-          created_at: now,
-          updated_at: now,
-        },
-      },
-    ]);
-
-    const created = await repo.createThread("trip-1", "새 대화 제목", now);
-    const [input, init] = fetch.mock.calls[0];
-    const url = new URL(input instanceof Request ? input.url : input);
-    expect(url.pathname).toBe("/rest/v1/chat_threads");
-    expect(init?.method).toBe("POST");
-    const sent = JSON.parse(init?.body as string);
-    expect(sent.id).toMatch(/^thr-/);
-    expect(sent).toMatchObject({
-      trip_id: "trip-1",
-      title: "새 대화 제목",
-      created_at: now,
-      updated_at: now,
-    });
-    expect(created).toEqual({
-      id: "thr-created",
-      tripId: "trip-1",
-      title: "새 대화 제목",
-      messageCount: 0,
-      createdAt: now,
-      updatedAt: now,
-    });
-  });
-
   it("renames a thread without updating updated_at and throws NotFoundError when absent", async () => {
     const { repo, fetch } = createSequencedRepo([
       {
@@ -181,7 +144,7 @@ describe("chat repository", () => {
   });
 
   it.each([[undefined, "80"], [2, "2"]] as const)(
-    "limits thread messages in SQL (%s) and orders user before assistant on tied timestamps",
+    "limits thread messages in SQL (%s) and reads the latest messages in stored order",
     async (limit, expectedLimit) => {
       const { repo, fetch } = createSequencedRepo([
         {
@@ -223,42 +186,51 @@ describe("chat repository", () => {
       const query = new URL(input instanceof Request ? input.url : input).searchParams;
       expect(query.get("trip_id")).toBe("eq.trip-1");
       expect(query.get("thread_id")).toBe("eq.thr-1");
-      expect(query.get("order")).toBe("created_at.desc,role.asc,id.desc");
+      expect(query.get("order")).toBe("message_order.desc");
       expect(query.get("limit")).toBe(expectedLimit);
       expect(messages).toEqual([userMessage, assistantMessage]);
     },
   );
 
-  it("writes both turn messages with thread_id and updates chat_threads.updated_at", async () => {
-    const { repo, fetch } = createSequencedRepo([{ body: null }, { body: null }]);
+  const turn = {
+    tripId: "trip-1",
+    userMessage: { id: "u-1", content: "질문" },
+    assistantMessage: { id: "a-1", content: "답변", proposal: assistantMessage.proposal },
+  };
 
-    await repo.appendTurn("trip-1", "thr-1", userMessage, assistantMessage);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    const [insertInput, insertInit] = fetch.mock.calls[0];
-    expect(new URL(insertInput instanceof Request ? insertInput.url : insertInput).pathname).toBe(
-      "/rest/v1/chat_messages",
+  it("commits both messages and returns the actual thread metadata from one RPC", async () => {
+    const { repo, fetch } = createSequencedRepo([{
+      body: [{
+        id: "thr-1",
+        trip_id: "trip-1",
+        title: "최근에 바꾼 제목",
+        created_at: "2026-12-06T00:00:00Z",
+        updated_at: "2026-12-07T01:00:00Z",
+        message_count: 8,
+      }],
+    }]);
+
+    await expect(repo.commitTurn({ ...turn, target: { threadId: "thr-1" } })).resolves.toEqual({
+      id: "thr-1",
+      tripId: "trip-1",
+      title: "최근에 바꾼 제목",
+      messageCount: 8,
+      createdAt: "2026-12-06T00:00:00Z",
+      updatedAt: "2026-12-07T01:00:00Z",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [input, init] = fetch.mock.calls[0];
+    expect(new URL(input instanceof Request ? input.url : input).pathname).toBe(
+      "/rest/v1/rpc/commit_chat_turn",
     );
-    expect(insertInit?.method).toBe("POST");
-    expect(JSON.parse(insertInit?.body as string)).toEqual([
-      {
-        id: "u-1",
-        trip_id: "trip-1",
-        thread_id: "thr-1",
-        role: "user",
-        content: "질문",
-        steps: [],
-        sources: [],
-        places: [],
-        clarification: null,
-        proposal: null,
-        warnings: [],
-        created_at: "2026-12-06T00:00:01.000Z",
-      },
-      {
+    expect(JSON.parse(init?.body as string)).toEqual({
+      p_trip_id: "trip-1",
+      p_thread_id: "thr-1",
+      p_title: null,
+      p_user_id: "u-1",
+      p_user_content: "질문",
+      p_assistant: {
         id: "a-1",
-        trip_id: "trip-1",
-        thread_id: "thr-1",
-        role: "assistant",
         content: "답변",
         steps: [],
         sources: [],
@@ -266,38 +238,61 @@ describe("chat repository", () => {
         clarification: null,
         proposal: assistantMessage.proposal,
         warnings: [],
-        created_at: "2026-12-06T00:00:01.000Z",
       },
-    ]);
-
-    const [touchInput, touchInit] = fetch.mock.calls[1];
-    expect(new URL(touchInput instanceof Request ? touchInput.url : touchInput).pathname).toBe(
-      "/rest/v1/chat_threads",
-    );
-    expect(touchInit?.method).toBe("PATCH");
-    expect(JSON.parse(touchInit?.body as string)).toEqual({
-      updated_at: "2026-12-06T00:00:01.000Z",
     });
   });
 
-  it("maps foreign-key violation during appendTurn to NotFoundError", async () => {
-    const { repo } = createSequencedRepo([
-      { body: { code: "23503", message: "violates foreign key constraint" }, status: 409 },
-    ]);
-
-    await expect(
-      repo.appendTurn("trip-1", "deleted-thread", userMessage, assistantMessage),
-    ).rejects.toBeInstanceOf(NotFoundError);
+  it("includes a new thread ID and title in the turn RPC", async () => {
+    const { repo, fetch } = createSequencedRepo([{
+      body: [{
+        id: "thr-new",
+        trip_id: "trip-1",
+        title: "첫 질문",
+        created_at: "2026-12-07T01:00:00Z",
+        updated_at: "2026-12-07T01:00:00Z",
+        message_count: 2,
+      }],
+    }]);
+    await expect(repo.commitTurn({ ...turn, target: { title: "첫 질문" } })).resolves.toMatchObject({
+      id: "thr-new", messageCount: 2,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toMatchObject({
+      p_thread_id: expect.stringMatching(/^thr-/),
+      p_title: "첫 질문",
+    });
   });
 
-  it.each([{ body: null }, { body: { proposal: null } }])(
-    "throws NotFoundError when the message has no stored proposal",
-    async ({ body }) => {
-      const { repo, fetch } = createSequencedRepo([{ body }]);
-      await expect(repo.updateProposalStatus("trip-1", "a-1", "dismissed")).rejects.toBeInstanceOf(
-        NotFoundError,
-      );
-      expect(fetch).toHaveBeenCalledTimes(1);
-    },
-  );
+  it("throws NotFoundError when a thread disappeared before the commit", async () => {
+    const { repo } = createSequencedRepo([{ body: [] }]);
+    await expect(repo.commitTurn({ ...turn, target: { threadId: "deleted-thread" } }))
+      .rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("updates only the proposal status with one RPC", async () => {
+    const { repo, fetch } = createSequencedRepo([{ body: true }]);
+    await expect(repo.updateProposalStatus("trip-1", "a-1", "dismissed")).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [input, init] = fetch.mock.calls[0];
+    expect(new URL(input instanceof Request ? input.url : input).pathname).toBe(
+      "/rest/v1/rpc/update_chat_proposal_status",
+    );
+    expect(JSON.parse(init?.body as string)).toEqual({
+      p_trip_id: "trip-1", p_message_id: "a-1", p_status: "dismissed",
+    });
+  });
+
+  it("throws NotFoundError when no proposal was updated", async () => {
+    const { repo } = createSequencedRepo([{ body: false }]);
+    await expect(repo.updateProposalStatus("trip-1", "a-1", "dismissed"))
+      .rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("propagates proposal update RPC errors", async () => {
+    const { repo } = createSequencedRepo([
+      { body: { code: "XX000", message: "update failed" }, status: 500 },
+    ]);
+    await expect(repo.updateProposalStatus("trip-1", "a-1", "applied"))
+      .rejects.toMatchObject({ message: "update failed" });
+  });
 });
