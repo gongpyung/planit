@@ -60,6 +60,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
   const trips = new Map<string, TripChat>();
   const listeners = new Set<() => void>();
   let access: AbortSignal | null = null;
+  let activeTripId = "";
   let visibleTrip = "";
   let opened = false;
 
@@ -94,6 +95,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
   function reset() {
     access?.removeEventListener("abort", reset);
     access = null;
+    activeTripId = "";
     visibleTrip = "";
     if (trips.size === 0) return;
     for (const trip of trips.values()) {
@@ -165,6 +167,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
       access = nextAccess;
       access?.addEventListener("abort", reset);
     }
+    activeTripId = tripId;
     const nextTrip = open && access ? tripId : "";
     if (nextTrip === visibleTrip) return;
     const previous = trips.get(visibleTrip);
@@ -308,6 +311,10 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
     finish(trip, false);
   }
 
+  function isActiveTrip(trip: TripChat) {
+    return activeTripId === trip.id && trips.get(trip.id) === trip;
+  }
+
   async function mutate<T>(
     id: string,
     applyingProposalId: string | null,
@@ -328,7 +335,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
       if (trips.get(id) !== trip || expired(error)) return null;
       const message = error instanceof Error ? error.message : fallback;
       if (!applyingProposalId) publish(trip, { error: message });
-      if (visibleTrip === id) callbacks.onNotify?.(message);
+      if (isActiveTrip(trip)) callbacks.onNotify?.(message);
       return null;
     } finally {
       if (trips.get(id) === trip) publish(trip, { chatActionPending: false, applyingProposalId: null });
@@ -402,7 +409,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
         (trip, result) => {
           if (result.applied > 0) trip.lastApplied = messageId;
           markProposal(trip, messageId, "applied");
-          if (visibleTrip !== id) return;
+          if (!isActiveTrip(trip)) return;
           callbacks.onFlashStops?.(result.touchedStopIds);
           const base = summarizeOpsNotice(proposal.ops, result.touchedStopIds);
           const notice = result.warnings.length ? `${base.replace(/\.$/, "")} (${result.warnings[0]})` : base;
@@ -415,7 +422,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
         signal => transport.dismissProposal(id, messageId, signal),
         trip => {
           markProposal(trip, messageId, "dismissed");
-          if (visibleTrip === id) callbacks.onNotify?.("제안을 건너뛰었습니다.");
+          if (isActiveTrip(trip)) callbacks.onNotify?.("제안을 건너뛰었습니다.");
         },
       );
     },

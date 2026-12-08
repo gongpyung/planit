@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createChatController } from "@/lib/chat-controller";
+import { createChatController, type ChatCallbacks } from "@/lib/chat-controller";
 import type { ChatTransport } from "@/lib/chat-transport";
 import { UnauthorizedError } from "@/lib/editor-access";
 import type { AgentEvent, SseEvent } from "@/lib/ai/protocol";
@@ -37,7 +37,9 @@ function setup(overrides: Partial<ChatTransport> = {}, initiallyOpen = true) {
     onUnauthorized: vi.fn(),
     onNotify: vi.fn(),
     onFlashStops: vi.fn(),
-    onApplyOps: vi.fn(async () => ({ applied: 1, warnings: [], touchedStopIds: ["stop"] })),
+    onApplyOps: vi.fn<NonNullable<ChatCallbacks["onApplyOps"]>>(
+      async () => ({ applied: 1, warnings: [], touchedStopIds: ["stop"] }),
+    ),
   };
   const controller = createChatController({
     loadTrip: async () => saved,
@@ -388,6 +390,59 @@ it("applies and dismisses proposals, tracking Undo only for the applied message"
   await controller.dismissProposal("a", "m");
   expect(state().messages[0].proposal?.status).toBe("dismissed");
   expect(state().undoableMessageId).toBeNull();
+});
+
+it("flashes Stops and shows an Undo toast when a proposal applies after collapsing chat", async () => {
+  const { controller, open, state, callbacks } = setup();
+  const result = Promise.withResolvers<Awaited<ReturnType<typeof callbacks.onApplyOps>>>();
+  callbacks.onApplyOps.mockReturnValueOnce(result.promise);
+  await controller.selectThread("a", "older");
+  const applying = controller.applyProposal("a", "m", proposal);
+  open("a", false);
+  result.resolve({ applied: 1, warnings: ["일부 장소를 확인하지 못했습니다."], touchedStopIds: ["stop"] });
+  await applying;
+
+  expect(callbacks.onFlashStops).toHaveBeenCalledWith(["stop"]);
+  expect(callbacks.onNotify).toHaveBeenCalledWith("AI 제안을 일정에 반영했습니다 (일부 장소를 확인하지 못했습니다.)", {
+    canUndo: true,
+    proposalMessageId: "m",
+  });
+  expect(state().undoableMessageId).toBe("m");
+});
+
+it("shows proposal failure after collapsing chat on the same trip", async () => {
+  const { controller, open, state, callbacks } = setup();
+  const result = Promise.withResolvers<Awaited<ReturnType<typeof callbacks.onApplyOps>>>();
+  callbacks.onApplyOps.mockReturnValueOnce(result.promise);
+  await controller.selectThread("a", "older");
+  const applying = controller.applyProposal("a", "m", proposal);
+  open("a", false);
+  result.reject(new Error("일정 버전이 변경되었습니다."));
+  await applying;
+
+  expect(callbacks.onNotify).toHaveBeenCalledWith("일정 버전이 변경되었습니다.");
+  expect(state().messages[0].proposal?.status).toBe("pending");
+});
+
+it.each(["trip changes", "editor access changes"])("suppresses late proposal feedback when %s", async (change) => {
+  const { controller, open, state, callbacks, access } = setup();
+  const result = Promise.withResolvers<Awaited<ReturnType<typeof callbacks.onApplyOps>>>();
+  callbacks.onApplyOps.mockReturnValueOnce(result.promise);
+  await controller.selectThread("a", "older");
+  const applying = controller.applyProposal("a", "m", proposal);
+  open("a", false);
+  if (change === "trip changes") {
+    open("b", false);
+  } else {
+    access.abort();
+    controller.setContext("a", true, new AbortController().signal);
+  }
+  result.resolve({ applied: 1, warnings: [], touchedStopIds: ["stop"] });
+  await applying;
+
+  expect(callbacks.onFlashStops).not.toHaveBeenCalled();
+  expect(callbacks.onNotify).not.toHaveBeenCalled();
+  expect(state().messages[0]?.proposal?.status).toBe(change === "trip changes" ? "applied" : "pending");
 });
 
 it("publishes intermediate research, replaces steps by ID and merges final warnings", async () => {

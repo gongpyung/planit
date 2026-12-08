@@ -198,6 +198,7 @@ export function useTrips(initial?: InitialTripsState) {
   const pendingTravelRef = useRef<Map<string, PendingTravelMode>>(new Map());
   const visitedAcksRef = useRef(new Map<string, number>());
   const pendingStopMovesRef = useRef(new Map<string, StopMoveOp>());
+  const pendingLockRef = useRef<Promise<void> | null>(null);
   const travelSeqRef = useRef(0);
   const skipInitialFetchRef = useRef(Boolean(initial));
 
@@ -378,6 +379,9 @@ export function useTrips(initial?: InitialTripsState) {
 
   const unlock = useCallback(
     async (passcode: string): Promise<{ ok: boolean; error?: string }> => {
+      while (pendingLockRef.current) {
+        await pendingLockRef.current.catch(() => undefined);
+      }
       const res = await fetch("/api/auth/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -399,10 +403,23 @@ export function useTrips(initial?: InitialTripsState) {
   );
 
   const lock = useCallback(async () => {
-    markUnauthorized();
-    await withBusy(async () => {
-      await fetch("/api/auth/lock", { method: "POST" });
+    if (pendingLockRef.current) return false;
+
+    const pending = withBusy(async () => {
+      const res = await fetch("/api/auth/lock", { method: "POST" }).catch(() => null);
+      if (!res?.ok) {
+        const data = res ? await readJsonSafe(res) : null;
+        throw new Error(data?.error || "읽기 전용 모드로 잠그지 못했습니다.");
+      }
+      markUnauthorized();
     });
+    pendingLockRef.current = pending;
+    try {
+      await pending;
+      return true;
+    } finally {
+      pendingLockRef.current = null;
+    }
   }, [markUnauthorized, withBusy]);
 
   const createTrip = useCallback(

@@ -32,11 +32,12 @@ function deferred<T>() {
 function setup(
   apply: (body: Record<string, unknown>) => Promise<Response> | Response,
   isEditor = true,
+  auth: Partial<Record<"lock" | "unlock", () => Promise<Response> | Response>> = {},
 ) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/trips/trip/apply") return apply(JSON.parse(String(init?.body)));
-    if (url === "/api/auth/lock") return Response.json({ isEditor: false });
-    if (url === "/api/auth/unlock") return Response.json({ isEditor: true });
+    if (url === "/api/auth/lock") return auth.lock?.() ?? Response.json({ isEditor: false });
+    if (url === "/api/auth/unlock") return auth.unlock?.() ?? Response.json({ isEditor: true });
     if (url === "/api/trips") return Response.json({ trips: [trip] });
     throw new Error(`Unexpected request: ${url}`);
   });
@@ -53,27 +54,103 @@ function setup(
 afterEach(() => vi.unstubAllGlobals());
 
 describe("editor access in useTrips", () => {
-  it("blocks a queued proposal fetch after lock and unlock", async () => {
+  it("revokes access when lock is confirmed and blocks proposals still queued under that access", async () => {
     const pending = deferred<Response>();
+    const pendingLock = deferred<Response>();
     const requests: Record<string, unknown>[] = [];
     const api = setup((body) => {
       requests.push(body);
       return requests.length === 1 ? pending.promise : Response.json(applied);
-    });
+    }, true, { lock: () => pendingLock.promise });
     const oldAccess = api.editorAccess;
     const first = api.applyOps(trip.id, []);
     const queued = api.applyOps(trip.id, [], proposal);
     const result = queued.catch((error: unknown) => error);
     const lock = api.lock();
 
-    expect(oldAccess?.aborted).toBe(true);
+    expect(oldAccess?.aborted).toBe(false);
+    pendingLock.resolve(Response.json({ isEditor: false }));
     await lock;
+    expect(oldAccess?.aborted).toBe(true);
     await api.unlock("passcode");
     pending.resolve(Response.json(applied));
     await first;
 
     expect(await result).toMatchObject({ name: "AbortError" });
     expect(requests).toHaveLength(1);
+  });
+
+  it("defers unlock until pending lock completes even if a separate 401 already revoked access", async () => {
+    const pendingLock = deferred<Response>();
+    const requests: string[] = [];
+    const api = setup(({ proposalMessageId }) => proposalMessageId
+      ? Response.json(applied)
+      : Response.json({ error: "편집 권한이 필요합니다." }, { status: 401 }), true, {
+      lock: () => {
+        requests.push("lock");
+        return pendingLock.promise;
+      },
+      unlock: () => {
+        requests.push("unlock");
+        return Response.json({ isEditor: true });
+      },
+    });
+    const lock = api.lock();
+    await expect(api.applyOps(trip.id, [])).rejects.toThrow("편집 권한이 필요합니다.");
+    expect(api.editorAccess?.aborted).toBe(true);
+    const unlock = api.unlock("passcode");
+    await Promise.resolve();
+
+    expect(requests).toEqual(["lock"]);
+    pendingLock.resolve(Response.json({ isEditor: false }));
+    await lock;
+    await expect(unlock).resolves.toEqual({ ok: true });
+    expect(requests).toEqual(["lock", "unlock"]);
+    await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
+  });
+
+  it("keeps a prior editor grant after an HTTP lock failure", async () => {
+    const api = setup(() => Response.json(applied), true, {
+      lock: () => Response.json({ error: "잠금을 완료하지 못했습니다." }, { status: 503 }),
+    });
+
+    await expect(api.lock()).rejects.toThrow("잠금을 완료하지 못했습니다.");
+    expect(api.editorAccess?.aborted).toBe(false);
+    await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
+  });
+
+  it("reports a network lock failure and releases a waiting unlock", async () => {
+    const pendingLock = Promise.withResolvers<Response>();
+    const requests: string[] = [];
+    const api = setup(() => Response.json(applied), true, {
+      lock: () => pendingLock.promise,
+      unlock: () => {
+        requests.push("unlock");
+        return Response.json({ isEditor: true });
+      },
+    });
+    const lock = api.lock().catch((error: unknown) => error);
+    const unlock = api.unlock("passcode");
+    await Promise.resolve();
+
+    expect(requests).toEqual([]);
+    pendingLock.reject(new TypeError("Failed to fetch"));
+    expect(await lock).toMatchObject({ message: "읽기 전용 모드로 잠그지 못했습니다." });
+    await expect(unlock).resolves.toEqual({ ok: true });
+    expect(requests).toEqual(["unlock"]);
+  });
+
+  it("starts just one lock request for repeated same-tick calls", async () => {
+    const pendingLock = deferred<Response>();
+    const requestLock = vi.fn(() => pendingLock.promise);
+    const api = setup(() => Response.json(applied), true, { lock: requestLock });
+    const first = api.lock();
+    const second = api.lock();
+
+    expect(requestLock).toHaveBeenCalledTimes(1);
+    pendingLock.resolve(Response.json({ isEditor: false }));
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(false);
   });
 
   it("discards a delayed 401 after lock and unlock", async () => {

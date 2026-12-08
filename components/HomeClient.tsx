@@ -390,9 +390,13 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleLock() {
-    await lock();
-    setChatOpen(false);
-    showToast("읽기 전용 모드로 잠갔습니다.");
+    try {
+      if (!(await lock())) return;
+      setChatOpen(false);
+      showToast("읽기 전용 모드로 잠갔습니다.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "읽기 전용 모드로 잠그지 못했습니다.");
+    }
   }
 
   function handleToggleChat() {
