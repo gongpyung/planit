@@ -1,29 +1,18 @@
 import { NextResponse } from "next/server";
 import { readJsonObject, repoErrorResponse, requireEditor } from "@/lib/api";
 import { defaultChatRepo } from "@/lib/db/chat";
-import { NotFoundError } from "@/lib/db/trips";
 
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireEditor();
   if (denied) return denied;
 
   const { id } = await params;
-  const requestedThreadId = new URL(request.url).searchParams.get("threadId")?.trim() || null;
 
   try {
     const repo = defaultChatRepo();
     const threads = await repo.listThreads(id);
 
-    let activeThreadId: string | null = null;
-    if (requestedThreadId) {
-      const target =
-        threads.find((t) => t.id === requestedThreadId) ?? (await repo.getThread(id, requestedThreadId));
-      if (!target) throw new NotFoundError("대화 기록을 찾을 수 없습니다.");
-      activeThreadId = target.id;
-    } else {
-      activeThreadId = threads[0]?.id ?? null;
-    }
-
+    const activeThreadId = threads[0]?.id ?? null;
     const messages = activeThreadId ? await repo.listMessages(id, activeThreadId) : [];
     return NextResponse.json({ threads, activeThreadId, messages });
   } catch (error) {

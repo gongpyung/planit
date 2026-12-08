@@ -294,25 +294,22 @@ describe("Mode 1 API auth guards and validation", () => {
     };
     mockChatRepo.listThreads.mockResolvedValueOnce([thr2, thr1]);
     mockChatRepo.listMessages.mockResolvedValueOnce([]);
-    const selectedChatRes = await getChat(
+    const latestChatRes = await getChat(makeJsonReq("GET"), ctx);
+    expect(latestChatRes.status).toBe(200);
+    expect(await latestChatRes.json()).toEqual({
+      threads: [thr2, thr1],
+      activeThreadId: "thr-2",
+      messages: [],
+    });
+    expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", "thr-2");
+
+    mockChatRepo.listThreads.mockResolvedValueOnce([thr2, thr1]);
+    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    const legacyQuery = await getChat(
       makeJsonReq("GET", undefined, "http://localhost/api/trips/trip-sapporo/chat?threadId=thr-1"),
       ctx,
     );
-    expect(selectedChatRes.status).toBe(200);
-    expect(await selectedChatRes.json()).toEqual({
-      threads: [thr2, thr1],
-      activeThreadId: "thr-1",
-      messages: [],
-    });
-    expect(mockChatRepo.listMessages).toHaveBeenCalledWith("trip-sapporo", "thr-1");
-
-    mockChatRepo.listThreads.mockResolvedValueOnce([thr2]);
-    mockChatRepo.getThread.mockResolvedValueOnce(null);
-    const missingChatRes = await getChat(
-      makeJsonReq("GET", undefined, "http://localhost/api/trips/trip-sapporo/chat?threadId=missing"),
-      ctx,
-    );
-    expect(missingChatRes.status).toBe(404);
+    expect((await legacyQuery.json()).activeThreadId).toBe("thr-2");
     mockChatRepo.updateProposalStatus.mockResolvedValueOnce(undefined);
     expect(
       (await patchChat(makeJsonReq("PATCH", JSON.stringify({ messageId: "msg-2", status: "dismissed" })), ctx)).status,

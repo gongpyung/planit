@@ -13,6 +13,7 @@ type ChatThreadRow = {
   created_at: string;
   updated_at: string;
   chat_messages?: Array<{ count: number }>;
+  message_count?: number;
 };
 
 type ChatRow = {
@@ -35,7 +36,7 @@ function rowToThread(row: ChatThreadRow): ChatThread {
     id: row.id,
     tripId: row.trip_id,
     title: row.title,
-    messageCount: row.chat_messages?.[0]?.count ?? 0,
+    messageCount: row.message_count ?? row.chat_messages?.[0]?.count ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -57,22 +58,12 @@ function rowToMessage(row: ChatRow): ChatMessage {
   };
 }
 
-function messageToRow(tripId: string, threadId: string, message: ChatMessage): ChatRow {
-  return {
-    id: message.id,
-    trip_id: tripId,
-    thread_id: threadId,
-    role: message.role,
-    content: message.content,
-    steps: message.steps ?? [],
-    sources: message.sources ?? [],
-    places: message.places ?? [],
-    clarification: message.clarification ?? null,
-    proposal: message.proposal ?? null,
-    warnings: message.warnings ?? [],
-    created_at: message.createdAt,
-  };
-}
+type ChatTurn = {
+  tripId: string;
+  target: { threadId: string } | { title: string };
+  userMessage: Pick<ChatMessage, "id" | "content">;
+  assistantMessage: Omit<ChatMessage, "threadId" | "role" | "createdAt">;
+};
 
 export function createChatRepo(db: SupabaseClient) {
   return {
@@ -98,27 +89,6 @@ export function createChatRepo(db: SupabaseClient) {
         .maybeSingle();
       if (error) throw error;
       return data ? rowToThread(data as ChatThreadRow) : null;
-    },
-
-    async createThread(
-      tripId: string,
-      title: string,
-      now: string = new Date().toISOString(),
-    ): Promise<ChatThread> {
-      const id = newId("thr");
-      const { data, error } = await db
-        .from("chat_threads")
-        .insert({
-          id,
-          trip_id: tripId,
-          title,
-          created_at: now,
-          updated_at: now,
-        })
-        .select("id, trip_id, title, created_at, updated_at")
-        .single();
-      if (error) throw error;
-      return rowToThread(data as ChatThreadRow);
     },
 
     async renameThread(tripId: string, threadId: string, title: string): Promise<ChatThread> {
@@ -153,40 +123,34 @@ export function createChatRepo(db: SupabaseClient) {
         .select("*")
         .eq("trip_id", tripId)
         .eq("thread_id", threadId)
-        .order("created_at", { ascending: false })
-        // Reversing this result puts users before assistants at the same timestamp.
-        .order("role", { ascending: true })
-        .order("id", { ascending: false })
+        .order("message_order", { ascending: false })
         .limit(safeLimit);
       if (error) throw error;
       return ((data ?? []) as ChatRow[]).reverse().map(rowToMessage);
     },
 
-    async appendTurn(
-      tripId: string,
-      threadId: string,
-      userMessage: ChatMessage,
-      assistantMessage: ChatMessage,
-    ): Promise<void> {
-      const { error } = await db
-        .from("chat_messages")
-        .insert([
-          messageToRow(tripId, threadId, userMessage),
-          messageToRow(tripId, threadId, assistantMessage),
-        ]);
-      if (error) {
-        if ((error as { code?: string }).code === "23503") {
-          throw new NotFoundError("대화 기록을 찾을 수 없습니다.");
-        }
-        throw error;
-      }
-
-      const { error: touchErr } = await db
-        .from("chat_threads")
-        .update({ updated_at: assistantMessage.createdAt })
-        .eq("trip_id", tripId)
-        .eq("id", threadId);
-      if (touchErr) throw touchErr;
+    async commitTurn({ tripId, target, userMessage, assistantMessage }: ChatTurn): Promise<ChatThread> {
+      const { data, error } = await db.rpc("commit_chat_turn", {
+        p_trip_id: tripId,
+        p_thread_id: "threadId" in target ? target.threadId : newId("thr"),
+        p_title: "title" in target ? target.title : null,
+        p_user_id: userMessage.id,
+        p_user_content: userMessage.content,
+        p_assistant: {
+          id: assistantMessage.id,
+          content: assistantMessage.content,
+          steps: assistantMessage.steps ?? [],
+          sources: assistantMessage.sources ?? [],
+          places: assistantMessage.places ?? [],
+          clarification: assistantMessage.clarification ?? null,
+          proposal: assistantMessage.proposal ?? null,
+          warnings: assistantMessage.warnings ?? [],
+        },
+      });
+      if (error) throw error;
+      const row = data?.[0] as ChatThreadRow | undefined;
+      if (!row) throw new NotFoundError("대화 기록을 찾을 수 없습니다.");
+      return rowToThread(row);
     },
 
     async updateProposalStatus(
@@ -194,21 +158,13 @@ export function createChatRepo(db: SupabaseClient) {
       messageId: string,
       status: PatchProposal["status"],
     ): Promise<void> {
-      const { data, error } = await db
-        .from("chat_messages")
-        .select("proposal")
-        .eq("id", messageId)
-        .eq("trip_id", tripId)
-        .maybeSingle();
+      const { data, error } = await db.rpc("update_chat_proposal_status", {
+        p_trip_id: tripId,
+        p_message_id: messageId,
+        p_status: status,
+      });
       if (error) throw error;
-      if (!data?.proposal) throw new NotFoundError("제안 메시지를 찾을 수 없습니다.");
-      const nextProposal = { ...(data.proposal as PatchProposal), status };
-      const { error: updateErr } = await db
-        .from("chat_messages")
-        .update({ proposal: nextProposal })
-        .eq("id", messageId)
-        .eq("trip_id", tripId);
-      if (updateErr) throw updateErr;
+      if (!data) throw new NotFoundError("제안 메시지를 찾을 수 없습니다.");
     },
   };
 }
