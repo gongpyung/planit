@@ -14,6 +14,7 @@ import {
   CHAT_PANEL_MAX_WIDTH_CAP,
   CHAT_PANEL_MIN_WIDTH,
 } from "@/lib/chatPanelWidth";
+import type { RenameThreadResult } from "@/lib/chat-controller";
 import { tripDisplayTitle } from "@/lib/format";
 import type { ChatPanelResizeHandleProps } from "@/lib/useChatPanelWidth";
 import type { ChatMessage, ChatThread, PatchProposal, Trip } from "@/lib/types";
@@ -26,16 +27,16 @@ import { ChatSkeleton } from "./PageSkeleton";
 import { PlaceCardView } from "./PlaceCardView";
 import { ProposalCard } from "./ProposalCard";
 
-export type ChatPanelProps = {
-  open: boolean;
-  trip: Trip | null;
-  readOnly?: boolean;
+export type ChatPanelLayout = {
   width?: number;
   minWidth?: number;
   maxWidth?: number;
   resizable?: boolean;
   isResizing?: boolean;
   resizeHandleProps?: ChatPanelResizeHandleProps;
+};
+
+export type ChatPanelChat = {
   threads: ChatThread[];
   activeThread: ChatThread | null;
   messages: ChatMessage[];
@@ -51,18 +52,26 @@ export type ChatPanelProps = {
   proposalActionsDisabled?: boolean;
   undoableMessageId?: string | null;
   error?: string;
+  sendMessage: (text: string) => boolean;
+  stopStreaming?: () => void;
+  startNewThread: () => void;
+  selectThread: (threadId: string) => Promise<boolean>;
+  retryHistory: () => void;
+  renameThread: (threadId: string, title: string) => Promise<RenameThreadResult>;
+  onRequestDeleteThread: (thread: ChatThread) => void;
+  applyProposal: (messageId: string, proposal: PatchProposal) => Promise<void> | void;
+  dismissProposal: (messageId: string) => Promise<void> | void;
+  onUndo?: () => Promise<void> | void;
+};
+
+export type ChatPanelProps = {
+  open: boolean;
+  trip: Trip | null;
+  readOnly?: boolean;
+  layout?: ChatPanelLayout;
+  chat: ChatPanelChat;
   onOpen: () => void;
   onClose: () => void;
-  onSend: (text: string) => boolean;
-  onStop?: () => void;
-  onNewThread: () => void;
-  onSelectThread: (threadId: string) => Promise<boolean>;
-  onRetryHistory: () => void;
-  onRenameThread: (threadId: string, title: string) => Promise<boolean>;
-  onRequestDeleteThread: (thread: ChatThread) => void;
-  onApplyProposal: (messageId: string, proposal: PatchProposal) => Promise<void> | void;
-  onDismissProposal: (messageId: string) => Promise<void> | void;
-  onUndo?: () => Promise<void> | void;
 };
 
 const SUGGESTIONS: Array<{ label: string; prompt: string; icon: IconName }> = [
@@ -82,40 +91,46 @@ export function ChatPanel({
   open,
   trip,
   readOnly = false,
-  width = CHAT_PANEL_DEFAULT_WIDTH,
-  minWidth = CHAT_PANEL_MIN_WIDTH,
-  maxWidth = CHAT_PANEL_MAX_WIDTH_CAP,
-  resizable = false,
-  isResizing = false,
-  resizeHandleProps,
-  threads,
-  activeThread,
-  messages,
-  loading = false,
-  historyLoading = false,
-  historyError = "",
-  canRetryHistory,
-  selectingThreadId = null,
-  canSend,
-  streaming = false,
-  streamingMessageId = null,
-  applyingProposalId = null,
-  proposalActionsDisabled = false,
-  undoableMessageId = null,
-  error = "",
+  layout = {},
+  chat,
   onOpen,
   onClose,
-  onSend,
-  onStop,
-  onNewThread,
-  onSelectThread,
-  onRetryHistory,
-  onRenameThread,
-  onRequestDeleteThread,
-  onApplyProposal,
-  onDismissProposal,
-  onUndo,
 }: ChatPanelProps) {
+  const {
+    width = CHAT_PANEL_DEFAULT_WIDTH,
+    minWidth = CHAT_PANEL_MIN_WIDTH,
+    maxWidth = CHAT_PANEL_MAX_WIDTH_CAP,
+    resizable = false,
+    isResizing = false,
+    resizeHandleProps,
+  } = layout;
+  const {
+    threads,
+    activeThread,
+    messages,
+    loading = false,
+    historyLoading = false,
+    historyError = "",
+    canRetryHistory,
+    selectingThreadId = null,
+    canSend,
+    streaming = false,
+    streamingMessageId = null,
+    applyingProposalId = null,
+    proposalActionsDisabled = false,
+    undoableMessageId = null,
+    error = "",
+    sendMessage,
+    stopStreaming,
+    startNewThread,
+    selectThread,
+    retryHistory,
+    renameThread,
+    onRequestDeleteThread,
+    applyProposal,
+    dismissProposal,
+    onUndo,
+  } = chat;
   const [input, setInput] = useState("");
   const [view, setView] = useState<"chat" | "history">("chat");
   const selectionRef = useRef<symbol | null>(null);
@@ -268,20 +283,20 @@ export function ChatPanel({
 
   function handleNewThread() {
     shouldAutoScrollRef.current = true;
-    onNewThread();
+    startNewThread();
     changeView("chat");
   }
 
   async function handleSelectThread(threadId: string) {
     const selection = Symbol();
     selectionRef.current = selection;
-    if (await onSelectThread(threadId) && selectionRef.current === selection) {
+    if (await selectThread(threadId) && selectionRef.current === selection) {
       changeView("chat");
     }
   }
 
   function sendAndFollow(text: string) {
-    if (!canSend || !onSend(text)) return false;
+    if (!canSend || !sendMessage(text)) return false;
     shouldAutoScrollRef.current = true;
     return true;
   }
@@ -313,7 +328,7 @@ export function ChatPanel({
     <div className="form-field">
       <p className="form-error" role="alert">{historyError}</p>
       {canRetryHistory ? (
-        <button type="button" className="btn" onClick={onRetryHistory}>다시 시도</button>
+        <button type="button" className="btn" onClick={retryHistory}>다시 시도</button>
       ) : null}
     </div>
   ) : null;
@@ -434,7 +449,7 @@ export function ChatPanel({
             error={error}
             historyNotice={historyNotice}
             onSelectThread={handleSelectThread}
-            onRenameThread={onRenameThread}
+            onRenameThread={renameThread}
             onRequestDeleteThread={onRequestDeleteThread}
             onStartNewThread={handleNewThread}
           />
@@ -536,8 +551,8 @@ export function ChatPanel({
                       applying={applyingProposalId === message.proposal.id}
                       busy={proposalActionsDisabled || Boolean(applyingProposalId)}
                       readOnly={readOnly}
-                      onApply={() => void onApplyProposal(message.id, message.proposal!)}
-                      onDismiss={() => void onDismissProposal(message.id)}
+                      onApply={() => void applyProposal(message.id, message.proposal!)}
+                      onDismiss={() => void dismissProposal(message.id)}
                       onUndo={message.id === undoableMessageId ? onUndo : undefined}
                     />
                   ) : message.role === "assistant" && message.warnings?.length ? (
@@ -579,11 +594,11 @@ export function ChatPanel({
               disabled={streaming || !trip}
               aria-label="AI 채팅 메시지 입력"
             />
-            {streaming && onStop ? (
+            {streaming && stopStreaming ? (
               <button
                 type="button"
                 className="chat-composer__action is-stop"
-                onClick={onStop}
+                onClick={stopStreaming}
                 aria-label="생성 중단"
                 title="생성 중단"
               >

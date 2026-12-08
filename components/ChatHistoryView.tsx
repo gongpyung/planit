@@ -7,6 +7,7 @@ import {
   MANUAL_THREAD_TITLE_MAX_CHARS,
   normalizeManualThreadTitle,
 } from "@/lib/chat-threads";
+import type { RenameThreadResult } from "@/lib/chat-controller";
 import type { ChatThread } from "@/lib/types";
 import { Icon } from "./Icon";
 import { ChatHistorySkeleton } from "./PageSkeleton";
@@ -20,7 +21,7 @@ export type ChatHistoryViewProps = {
   error: string;
   historyNotice: ReactNode;
   onSelectThread: (threadId: string) => Promise<void> | void;
-  onRenameThread: (threadId: string, title: string) => Promise<boolean>;
+  onRenameThread: (threadId: string, title: string) => Promise<RenameThreadResult>;
   onRequestDeleteThread: (thread: ChatThread) => void;
   onStartNewThread: () => void;
 };
@@ -102,11 +103,11 @@ export function ChatHistoryView({
     setSavingId(thread.id);
     setRenameError("");
     try {
-      const ok = await onRenameThread(thread.id, normalized);
-      if (ok) {
+      const result = await onRenameThread(thread.id, normalized);
+      if (result.ok) {
         cancelRename();
       } else {
-        setRenameError("이름을 변경하지 못했습니다.");
+        setRenameError(result.error ?? "");
       }
     } finally {
       setSavingId(null);

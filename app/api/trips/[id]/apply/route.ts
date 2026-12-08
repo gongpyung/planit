@@ -16,11 +16,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   try {
     const label = typeof body.label === "string" && body.label.trim() ? body.label.trim() : "일정 변경";
-    const result = await defaultTripsRepo().applyTripOps(id, expectedVersion, body.ops, label);
+    const proposalMessageId = typeof body.proposalMessageId === "string" ? body.proposalMessageId : "";
+    const result = await defaultTripsRepo().applyTripOps(id, expectedVersion, body.ops, label, {
+      skipUnchanged: Boolean(proposalMessageId),
+    });
     const warnings = [...result.warnings];
-    if (typeof body.proposalMessageId === "string" && body.proposalMessageId) {
+    if (proposalMessageId) {
       try {
-        await defaultChatRepo().updateProposalStatus(id, body.proposalMessageId, "applied");
+        await defaultChatRepo().updateProposalStatus(id, proposalMessageId, "applied");
       } catch {
         warnings.push("제안 카드 상태를 업데이트하지 못했습니다.");
       }

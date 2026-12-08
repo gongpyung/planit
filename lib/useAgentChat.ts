@@ -7,16 +7,18 @@ import type { PatchProposal } from "@/lib/types";
 
 interface AgentChatOptions extends ChatCallbacks {
   tripId: string;
+  tripVersion?: number;
   open: boolean;
   editorAccess: AbortSignal | null;
 }
 
 export function useAgentChat({
   tripId,
+  tripVersion,
   open,
   editorAccess,
   onUnauthorized,
-  onApplyOps,
+  onApplyProposal,
   onFlashStops,
   onNotify,
 }: AgentChatOptions) {
@@ -26,8 +28,8 @@ export function useAgentChat({
   });
 
   useLayoutEffect(() => {
-    Object.assign(callbacks, { onUnauthorized, onApplyOps, onFlashStops, onNotify });
-  }, [callbacks, onUnauthorized, onApplyOps, onFlashStops, onNotify]);
+    Object.assign(callbacks, { onUnauthorized, onApplyProposal, onFlashStops, onNotify });
+  }, [callbacks, onUnauthorized, onApplyProposal, onFlashStops, onNotify]);
 
   useLayoutEffect(() => {
     controller.setContext(tripId, open, editorAccess);
@@ -50,6 +52,6 @@ export function useAgentChat({
     applyProposal: (messageId: string, proposal: PatchProposal) =>
       controller.applyProposal(tripId, messageId, proposal),
     dismissProposal: (messageId: string) => controller.dismissProposal(tripId, messageId),
-    clearLastAppliedProposal: controller.clearLastAppliedProposal,
+    undoableMessageId: controller.getUndoableProposal(tripId, tripVersion)?.messageId ?? null,
   };
 }

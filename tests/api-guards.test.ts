@@ -86,6 +86,34 @@ describe("Mode 1 API auth guards and validation", () => {
     vi.clearAllMocks();
   });
 
+  it("accepts an empty streamed body for ordinary Undo", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    const result = { trip: SEED_TRIPS[0], label: "장소 수정" };
+    mockTripsRepo.undoTrip.mockResolvedValueOnce(result);
+
+    const req = new Request("http://localhost/api/trips/trip-sapporo/undo", {
+      method: "POST",
+      headers: { "Content-Length": "0" },
+      body: "",
+    });
+    const response = await undoTrip(req, ctx);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ label: "장소 수정" });
+    expect(mockTripsRepo.undoTrip).toHaveBeenCalledWith("trip-sapporo", undefined);
+  });
+
+  it("rejects an invalid proposal Undo version and forwards a valid version", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    expect((await undoTrip(makeJsonReq("POST", '{"expectedVersion":"2"}'), ctx)).status).toBe(400);
+    expect((await undoTrip(makeJsonReq("POST", '{"expectedVersion":2147483648}'), ctx)).status).toBe(400);
+    expect(mockTripsRepo.undoTrip).not.toHaveBeenCalled();
+
+    mockTripsRepo.undoTrip.mockRejectedValueOnce(new ConflictError());
+    expect((await undoTrip(makeJsonReq("POST", '{"expectedVersion":2}'), ctx)).status).toBe(409);
+    expect(mockTripsRepo.undoTrip).toHaveBeenCalledWith("trip-sapporo", 2);
+  });
+
   it("returns 401 when unauthenticated for all protected endpoints", async () => {
     mockIsEditorRequest.mockResolvedValue(false);
     const req = makeJsonReq("POST", JSON.stringify({}));
@@ -259,6 +287,7 @@ describe("Mode 1 API auth guards and validation", () => {
       sampleTrip.version,
       [{ op: "set_theme", theme: "airbnb" }],
       "일정 변경",
+      { skipUnchanged: true },
     );
     expect(mockChatRepo.updateProposalStatus).toHaveBeenCalledWith("trip-sapporo", "msg-1", "applied");
 
