@@ -93,6 +93,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     activeTrip,
     setActiveTripId,
     isEditor,
+    editorAccess,
     loading,
     busy,
     error: tripsError,
@@ -152,9 +153,10 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     [],
   );
 
-  const handleChatUnauthorized = useCallback(() => {
-    markUnauthorized();
-    showToast("편집 세션이 만료되었습니다. 다시 잠금 해제해 주세요.");
+  const handleChatUnauthorized = useCallback((expected: AbortSignal) => {
+    if (markUnauthorized(expected)) {
+      showToast("편집 세션이 만료되었습니다. 다시 잠금 해제해 주세요.");
+    }
   }, [markUnauthorized, showToast]);
 
   const flashStops = useCallback((stopIds: string[]) => {
@@ -168,15 +170,16 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   const isReadOnlyTrip = Boolean(activeTrip && isPastTrip(activeTrip));
   const canEditTrip = isEditor && !isReadOnlyTrip;
+  const effectiveChatOpen = chatOpen && isEditor;
   const chat = useAgentChat({
     tripId: activeTrip?.id ?? "",
-    isEditor,
+    open: effectiveChatOpen,
+    editorAccess,
     onUnauthorized: handleChatUnauthorized,
     onApplyOps: canEditTrip && !busy ? applyOps : undefined,
     onFlashStops: flashStops,
     onNotify: showToast,
   });
-  const effectiveChatOpen = chatOpen && isEditor;
 
   useEffect(() => {
     if (!isEditor) {
@@ -1043,6 +1046,11 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         activeThread={chat.activeThread}
         messages={chat.messages}
         loading={chat.loading}
+        historyLoading={chat.historyLoading}
+        historyError={chat.historyError}
+        canRetryHistory={chat.canRetryHistory}
+        selectingThreadId={chat.selectingThreadId}
+        canSend={chat.canSend}
         streaming={chat.streaming}
         streamingMessageId={chat.streamingMessageId}
         applyingProposalId={chat.applyingProposalId}
@@ -1055,6 +1063,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         onStop={chat.stopStreaming}
         onNewThread={chat.startNewThread}
         onSelectThread={chat.selectThread}
+        onRetryHistory={chat.retryHistory}
         onRenameThread={handleRenameChatThread}
         onRequestDeleteThread={requestDeleteChatThread}
         onApplyProposal={chat.applyProposal}

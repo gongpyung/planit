@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -39,6 +40,11 @@ export type ChatPanelProps = {
   activeThread: ChatThread | null;
   messages: ChatMessage[];
   loading?: boolean;
+  historyLoading?: boolean;
+  historyError?: string;
+  canRetryHistory: boolean;
+  selectingThreadId?: string | null;
+  canSend: boolean;
   streaming?: boolean;
   streamingMessageId?: string | null;
   applyingProposalId?: string | null;
@@ -47,10 +53,11 @@ export type ChatPanelProps = {
   error?: string;
   onOpen: () => void;
   onClose: () => void;
-  onSend: (text: string) => Promise<void> | void;
+  onSend: (text: string) => boolean;
   onStop?: () => void;
   onNewThread: () => void;
-  onSelectThread: (threadId: string) => Promise<void> | void;
+  onSelectThread: (threadId: string) => Promise<boolean>;
+  onRetryHistory: () => void;
   onRenameThread: (threadId: string, title: string) => Promise<boolean>;
   onRequestDeleteThread: (thread: ChatThread) => void;
   onApplyProposal: (messageId: string, proposal: PatchProposal) => Promise<void> | void;
@@ -85,6 +92,11 @@ export function ChatPanel({
   activeThread,
   messages,
   loading = false,
+  historyLoading = false,
+  historyError = "",
+  canRetryHistory,
+  selectingThreadId = null,
+  canSend,
   streaming = false,
   streamingMessageId = null,
   applyingProposalId = null,
@@ -97,6 +109,7 @@ export function ChatPanel({
   onStop,
   onNewThread,
   onSelectThread,
+  onRetryHistory,
   onRenameThread,
   onRequestDeleteThread,
   onApplyProposal,
@@ -105,6 +118,7 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [view, setView] = useState<"chat" | "history">("chat");
+  const selectionRef = useRef<symbol | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -124,13 +138,12 @@ export function ChatPanel({
     threadId: activeThread?.id ?? null,
   });
 
-  useEffect(() => {
-    if (!open) setView("chat");
-  }, [open]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     setView("chat");
-  }, [trip?.id]);
+    return () => {
+      selectionRef.current = null;
+    };
+  }, [open, trip?.id]);
 
   useEffect(() => {
     const prevView = prevViewRef.current;
@@ -240,6 +253,7 @@ export function ChatPanel({
   }
 
   function handleClose() {
+    selectionRef.current = null;
     const active = document.activeElement;
     if (active instanceof HTMLElement && panelRef.current?.contains(active)) {
       active.blur();
@@ -247,27 +261,45 @@ export function ChatPanel({
     onClose();
   }
 
-  async function sendAndFollow(text: string) {
-    shouldAutoScrollRef.current = true;
-    await onSend(text);
+  function changeView(next: typeof view) {
+    selectionRef.current = null;
+    setView(next);
   }
 
-  async function submitText(raw: string) {
-    const trimmed = raw.trim();
-    if (!trimmed || streaming) return;
-    setInput("");
-    await sendAndFollow(trimmed);
+  function handleNewThread() {
+    shouldAutoScrollRef.current = true;
+    onNewThread();
+    changeView("chat");
+  }
+
+  async function handleSelectThread(threadId: string) {
+    const selection = Symbol();
+    selectionRef.current = selection;
+    if (await onSelectThread(threadId) && selectionRef.current === selection) {
+      changeView("chat");
+    }
+  }
+
+  function sendAndFollow(text: string) {
+    if (!canSend || !onSend(text)) return false;
+    shouldAutoScrollRef.current = true;
+    return true;
+  }
+
+  function submitText() {
+    const text = input.trim();
+    if (text && sendAndFollow(text)) setInput("");
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    void submitText(input);
+    submitText();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void submitText(input);
+      submitText();
     }
   }
 
@@ -276,6 +308,15 @@ export function ChatPanel({
     : trip
       ? tripDisplayTitle(trip)
       : "AI 어시스턴트";
+
+  const historyNotice = historyError ? (
+    <div className="form-field">
+      <p className="form-error" role="alert">{historyError}</p>
+      {canRetryHistory ? (
+        <button type="button" className="btn" onClick={onRetryHistory}>다시 시도</button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <>
@@ -300,7 +341,7 @@ export function ChatPanel({
           if (open && event.key === "Escape" && !event.nativeEvent.isComposing) {
             if (!panelRef.current?.contains(event.target as Node)) return;
             if (view === "history") {
-              setView("chat");
+              changeView("chat");
             } else {
               handleClose();
             }
@@ -328,7 +369,7 @@ export function ChatPanel({
                   ref={historyBackRef}
                   type="button"
                   className="chat-panel__icon-btn"
-                  onClick={() => setView("chat")}
+                  onClick={() => changeView("chat")}
                   aria-label="대화로 돌아가기"
                   title="대화로 돌아가기"
                 >
@@ -349,7 +390,7 @@ export function ChatPanel({
                 type="button"
                 className="chat-panel__icon-btn"
                 disabled={streaming || proposalActionsDisabled || !trip}
-                onClick={() => setView("history")}
+                onClick={() => changeView("history")}
                 aria-label="대화 기록"
                 title="대화 기록"
               >
@@ -363,13 +404,9 @@ export function ChatPanel({
                 streaming ||
                 proposalActionsDisabled ||
                 !trip ||
-                (view === "chat" && !activeThread && messages.length === 0)
+                (view === "chat" && canSend && !activeThread && messages.length === 0)
               }
-              onClick={() => {
-                shouldAutoScrollRef.current = true;
-                onNewThread();
-                setView("chat");
-              }}
+              onClick={handleNewThread}
               aria-label="새 대화"
               title="새 대화"
             >
@@ -391,20 +428,15 @@ export function ChatPanel({
           <ChatHistoryView
             threads={threads}
             activeThreadId={activeThread?.id ?? null}
-            loading={loading}
+            loading={historyLoading}
             busy={streaming || proposalActionsDisabled}
-            onSelectThread={async (threadId) => {
-              shouldAutoScrollRef.current = true;
-              await onSelectThread(threadId);
-              setView("chat");
-            }}
+            selectingThreadId={selectingThreadId}
+            error={error}
+            historyNotice={historyNotice}
+            onSelectThread={handleSelectThread}
             onRenameThread={onRenameThread}
             onRequestDeleteThread={onRequestDeleteThread}
-            onStartNewThread={() => {
-              shouldAutoScrollRef.current = true;
-              onNewThread();
-              setView("chat");
-            }}
+            onStartNewThread={handleNewThread}
           />
         ) : (
           <>
@@ -413,7 +445,7 @@ export function ChatPanel({
               className="chat-panel__messages"
               onScroll={handleMessagesScroll}
             >
-          {loading && messages.length === 0 ? (
+          {loading ? (
             <ChatSkeleton />
           ) : messages.length === 0 ? (
             <div className="chat-panel__empty">
@@ -429,7 +461,7 @@ export function ChatPanel({
                     key={item.label}
                     type="button"
                     className="chat-suggestion"
-                    disabled={streaming}
+                    disabled={!canSend}
                     onClick={() => void sendAndFollow(item.prompt)}
                   >
                     <Icon name={item.icon} size={14} className="chat-suggestion__icon" />
@@ -491,7 +523,7 @@ export function ChatPanel({
                   {message.role === "assistant" && message.clarification ? (
                     <ClarificationCard
                       clarification={message.clarification}
-                      disabled={streaming}
+                      disabled={!canSend}
                       onSelectOption={(answer) => void sendAndFollow(answer)}
                     />
                   ) : null}
@@ -520,6 +552,8 @@ export function ChatPanel({
               );
             })
           )}
+
+          {historyNotice}
 
           {error ? (
             <p className="form-error" role="alert">
@@ -561,7 +595,7 @@ export function ChatPanel({
               <button
                 type="submit"
                 className="chat-composer__action"
-                disabled={!trip || !input.trim()}
+                disabled={!canSend || !input.trim()}
                 aria-label="전송"
                 title="전송"
               >
