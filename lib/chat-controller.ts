@@ -4,17 +4,21 @@ import type { ChatTransport } from "@/lib/chat-transport";
 import { UnauthorizedError } from "@/lib/editor-access";
 import { newId } from "@/lib/ids";
 import { summarizeOpsNotice } from "@/lib/ops-catalog";
-import type { ChatMessage, ChatThread, Op, PatchProposal } from "@/lib/types";
+import type { ChatMessage, ChatThread, PatchProposal, Trip } from "@/lib/types";
+
+export type RenameThreadResult =
+  | { ok: true; thread: ChatThread }
+  | { ok: false; error: string | null };
 
 export interface ChatCallbacks {
   onUnauthorized?: (expected: AbortSignal) => void;
-  onApplyOps?: (
+  onApplyProposal?: (
     tripId: string,
-    ops: Op[],
-    options?: { label?: string; proposalMessageId?: string },
-  ) => Promise<{ applied: number; warnings: string[]; touchedStopIds: string[] }>;
+    messageId: string,
+    proposal: Pick<PatchProposal, "ops" | "summary">,
+  ) => Promise<{ trip: Pick<Trip, "version">; applied: number; warnings: string[]; touchedStopIds: string[] }>;
   onFlashStops?: (stopIds: string[]) => void;
-  onNotify?: (message: string, options?: { canUndo?: boolean; proposalMessageId?: string }) => void;
+  onNotify?: (message: string, options?: { canUndo?: boolean; undoVersion?: number }) => void;
 }
 
 const empty = {
@@ -33,7 +37,6 @@ const empty = {
   error: "",
   applyingProposalId: null as string | null,
   chatActionPending: false,
-  undoableMessageId: null as string | null,
 };
 
 type Snapshot = typeof empty;
@@ -50,7 +53,7 @@ interface TripChat {
   selection?: HistoryRead & { historyLoaded: boolean };
   deferredRestore?: History;
   turn?: AbortController;
-  lastApplied?: string;
+  lastApplied?: { messageId: string; version: number };
 }
 
 const historyFailure = "대화 내역을 불러오지 못했습니다.";
@@ -76,9 +79,6 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
     next.loading = !!trip.selection || (trip.needsRestore && next.historyLoading);
     next.canRetryHistory = !!next.historyError && !next.historyLoading;
     next.canSend = visibleTrip === trip.id && !trip.needsRestore && !trip.selection && !trip.turn;
-    next.undoableMessageId = next.messages.find(
-      m => m.id === trip.lastApplied && m.proposal?.status === "applied",
-    )?.id ?? null;
     if (Object.entries(next).every(([key, value]) => trip.snapshot[key as keyof Snapshot] === value)) return;
     trip.snapshot = next;
     notify();
@@ -321,22 +321,25 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
     fallback: string,
     run: (signal: AbortSignal) => Promise<T>,
     commit: (trip: TripChat, result: T) => void,
+    inlineError = false,
   ) {
     const trip = trips.get(id);
     const expected = access;
-    if (!expected || !trip || visibleTrip !== id || trip.snapshot.chatActionPending) return null;
+    if (!expected || !trip || visibleTrip !== id || trip.snapshot.chatActionPending) return { ok: false, error: null } as const;
     publish(trip, { chatActionPending: true, applyingProposalId });
     try {
       const result = await run(expected);
-      if (trips.get(id) !== trip) return null;
+      if (trips.get(id) !== trip) return { ok: false, error: null } as const;
       commit(trip, result);
-      return result;
+      return { ok: true, result } as const;
     } catch (error) {
-      if (trips.get(id) !== trip || expired(error)) return null;
+      if (trips.get(id) !== trip || expired(error)) return { ok: false, error: null } as const;
       const message = error instanceof Error ? error.message : fallback;
-      if (!applyingProposalId) publish(trip, { error: message });
-      if (isActiveTrip(trip)) callbacks.onNotify?.(message);
-      return null;
+      if (!inlineError) {
+        if (!applyingProposalId) publish(trip, { error: message });
+        if (isActiveTrip(trip)) callbacks.onNotify?.(message);
+      }
+      return { ok: false, error: message } as const;
     } finally {
       if (trips.get(id) === trip) publish(trip, { chatActionPending: false, applyingProposalId: null });
     }
@@ -366,14 +369,19 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
       const trip = trips.get(id);
       if (trip?.snapshot.canRetryHistory && visibleTrip === id) await loadHistory(trip);
     },
-    renameThread(id: string, threadId: string, title: string) {
-      return mutate(id, null, "대화 이름을 변경하지 못했습니다.",
+    async renameThread(id: string, threadId: string, title: string): Promise<RenameThreadResult> {
+      const result = await mutate(id, null, "대화 이름을 변경하지 못했습니다.",
         signal => transport.renameThread(id, threadId, title, signal),
-        (trip, thread) => publish(trip, changeHistory(trip, history => ({
-          ...history,
-          threads: history.threads.map(row => row.id === thread.id ? { ...row, title: thread.title } : row),
-        }))),
+        (trip, thread) => {
+          publish(trip, changeHistory(trip, history => ({
+            ...history,
+            threads: history.threads.map(row => row.id === thread.id ? { ...row, title: thread.title } : row),
+          })));
+          if (isActiveTrip(trip)) callbacks.onNotify?.("대화 이름을 변경했습니다.");
+        },
+        true,
       );
+      return result.ok ? { ok: true, thread: result.result } : result;
     },
     async deleteThread(id: string, threadId: string) {
       const result = await mutate(id, null, "대화 기록을 삭제하지 못했습니다.",
@@ -397,23 +405,28 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
             patch.error = "";
           }
           publish(trip, trip.selection ? patch : { ...patch, ...takeDeferredRestore(trip), selectingThreadId: null });
+          if (isActiveTrip(trip)) callbacks.onNotify?.("대화를 삭제했습니다.");
         },
       );
-      return result !== null;
+      return result.ok;
     },
     async applyProposal(id: string, messageId: string, proposal: PatchProposal) {
-      const apply = callbacks.onApplyOps;
+      const apply = callbacks.onApplyProposal;
       if (!apply || proposal.status !== "pending") return;
       await mutate(id, proposal.id, "일정에 반영하지 못했습니다.",
-        () => apply(id, proposal.ops, { label: proposal.summary, proposalMessageId: messageId }),
+        () => apply(id, messageId, proposal),
         (trip, result) => {
-          if (result.applied > 0) trip.lastApplied = messageId;
+          if (result.applied > 0) trip.lastApplied = { messageId, version: result.trip.version };
           markProposal(trip, messageId, "applied");
           if (!isActiveTrip(trip)) return;
+          if (result.applied === 0) {
+            callbacks.onNotify?.(result.warnings[0] ?? "적용할 변경이 없습니다.");
+            return;
+          }
           callbacks.onFlashStops?.(result.touchedStopIds);
           const base = summarizeOpsNotice(proposal.ops, result.touchedStopIds);
           const notice = result.warnings.length ? `${base.replace(/\.$/, "")} (${result.warnings[0]})` : base;
-          callbacks.onNotify?.(notice, { canUndo: result.applied > 0, proposalMessageId: messageId });
+          callbacks.onNotify?.(notice, { canUndo: true, undoVersion: result.trip.version });
         },
       );
     },
@@ -426,11 +439,13 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
         },
       );
     },
-    clearLastAppliedProposal(id: string) {
+    getUndoableProposal(id: string, version: number | undefined) {
       const trip = trips.get(id);
-      if (!trip?.lastApplied) return;
-      trip.lastApplied = undefined;
-      publish(trip);
+      const applied = trip?.lastApplied;
+      if (!trip || !applied || applied.version !== version) return null;
+      return trip.snapshot.messages.some(
+        message => message.id === applied.messageId && message.proposal?.status === "applied",
+      ) ? applied : null;
     },
   };
 }

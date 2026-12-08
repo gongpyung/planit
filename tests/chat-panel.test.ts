@@ -1,29 +1,31 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { ChatPanel, type ChatPanelProps } from "@/components/ChatPanel";
+import { ChatPanel, type ChatPanelChat } from "@/components/ChatPanel";
 import { SEED_TRIPS } from "@/lib/seed";
 
-function renderPanel(props: Partial<ChatPanelProps>) {
+function renderPanel(props: Partial<ChatPanelChat>) {
   return renderToStaticMarkup(createElement(ChatPanel, {
     open: true,
     trip: SEED_TRIPS[0],
-    threads: [],
-    activeThread: null,
-    messages: [],
-    canSend: true,
-    canRetryHistory: false,
     onOpen: vi.fn(),
     onClose: vi.fn(),
-    onSend: () => true,
-    onNewThread: vi.fn(),
-    onSelectThread: async () => true,
-    onRetryHistory: vi.fn(),
-    onRenameThread: async () => true,
-    onRequestDeleteThread: vi.fn(),
-    onApplyProposal: vi.fn(),
-    onDismissProposal: vi.fn(),
-    ...props,
+    chat: {
+      threads: [],
+      activeThread: null,
+      messages: [],
+      canSend: true,
+      canRetryHistory: false,
+      sendMessage: () => true,
+      startNewThread: vi.fn(),
+      selectThread: async () => true,
+      retryHistory: vi.fn(),
+      renameThread: async () => ({ ok: false as const, error: null }),
+      onRequestDeleteThread: vi.fn(),
+      applyProposal: vi.fn(),
+      dismissProposal: vi.fn(),
+      ...props,
+    },
   }));
 }
 

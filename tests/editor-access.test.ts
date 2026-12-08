@@ -20,7 +20,11 @@ const trip: Trip = {
   days: [],
 };
 
-const proposal = { proposalMessageId: "assistant" };
+const proposal = { ops: [], summary: "제안" };
+
+function applyProposal(api: ReturnType<typeof useTrips>) {
+  return api.applyProposal(trip.id, "assistant", proposal);
+}
 const applied = { trip: { ...trip, version: 2 }, applied: 1, warnings: [] };
 
 function deferred<T>() {
@@ -33,8 +37,10 @@ function setup(
   apply: (body: Record<string, unknown>) => Promise<Response> | Response,
   isEditor = true,
   auth: Partial<Record<"lock" | "unlock", () => Promise<Response> | Response>> = {},
+  undo?: () => Promise<Response>,
 ) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/trips/trip/undo" && undo) return undo();
     if (url === "/api/trips/trip/apply") return apply(JSON.parse(String(init?.body)));
     if (url === "/api/auth/lock") return auth.lock?.() ?? Response.json({ isEditor: false });
     if (url === "/api/auth/unlock") return auth.unlock?.() ?? Response.json({ isEditor: true });
@@ -54,6 +60,20 @@ function setup(
 afterEach(() => vi.unstubAllGlobals());
 
 describe("editor access in useTrips", () => {
+  it("rejects a manual edit that starts in the same tick as proposal apply", async () => {
+    const pending = deferred<Response>();
+    const apply = vi.fn(() => pending.promise);
+    const api = setup(apply);
+    const applying = applyProposal(api);
+    try {
+      await expect(api.applyOps(trip.id, [])).rejects.toThrow("일정 변경을 처리 중입니다.");
+    } finally {
+      pending.resolve(Response.json(applied));
+      await applying;
+    }
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
   it("revokes access when lock is confirmed and blocks proposals still queued under that access", async () => {
     const pending = deferred<Response>();
     const pendingLock = deferred<Response>();
@@ -64,7 +84,7 @@ describe("editor access in useTrips", () => {
     }, true, { lock: () => pendingLock.promise });
     const oldAccess = api.editorAccess;
     const first = api.applyOps(trip.id, []);
-    const queued = api.applyOps(trip.id, [], proposal);
+    const queued = applyProposal(api);
     const result = queued.catch((error: unknown) => error);
     const lock = api.lock();
 
@@ -106,7 +126,7 @@ describe("editor access in useTrips", () => {
     await lock;
     await expect(unlock).resolves.toEqual({ ok: true });
     expect(requests).toEqual(["lock", "unlock"]);
-    await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
+    await expect(applyProposal(api)).resolves.toMatchObject({ applied: 1 });
   });
 
   it("keeps a prior editor grant after an HTTP lock failure", async () => {
@@ -116,7 +136,7 @@ describe("editor access in useTrips", () => {
 
     await expect(api.lock()).rejects.toThrow("잠금을 완료하지 못했습니다.");
     expect(api.editorAccess?.aborted).toBe(false);
-    await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
+    await expect(applyProposal(api)).resolves.toMatchObject({ applied: 1 });
   });
 
   it("reports a network lock failure and releases a waiting unlock", async () => {
@@ -157,14 +177,14 @@ describe("editor access in useTrips", () => {
     const pending = deferred<Response>();
     const requested = deferred<void>();
     const api = setup((body) => {
-      if (body.proposalMessageId === proposal.proposalMessageId) {
+      if (body.proposalMessageId === "assistant") {
         requested.resolve();
         return pending.promise;
       }
       return Response.json(applied);
     });
     const oldAccess = api.editorAccess!;
-    const result = api.applyOps(trip.id, [], proposal).catch((error: unknown) => error);
+    const result = applyProposal(api).catch((error: unknown) => error);
     await requested.promise;
     await api.lock();
     await api.unlock("passcode");
@@ -173,7 +193,7 @@ describe("editor access in useTrips", () => {
 
     expect(await result).toMatchObject({ name: "AbortError" });
     expect(api.markUnauthorized(oldAccess)).toBe(false);
-    expect(await api.applyOps(trip.id, [], { proposalMessageId: "new" }))
+    expect(await api.applyProposal(trip.id, "new", proposal))
       .toMatchObject({ applied: 1 });
   });
 
@@ -197,7 +217,7 @@ describe("editor access in useTrips", () => {
       pending.resolve(Response.json({ error: "편집 권한이 필요합니다." }, { status: 401 }));
 
       expect(await previous).toMatchObject({ name: "Error", message: "편집 권한이 필요합니다." });
-      await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
+      await expect(applyProposal(api)).resolves.toMatchObject({ applied: 1 });
     },
   );
 
@@ -228,13 +248,13 @@ describe("editor access in useTrips", () => {
     await blocker;
 
     expect(await queued).toMatchObject({ name: "Error", message: "편집 권한이 필요합니다." });
-    await expect(api.applyOps(trip.id, [], proposal)).resolves.toMatchObject({ applied: 1 });
+    await expect(applyProposal(api)).resolves.toMatchObject({ applied: 1 });
   });
 
   it("delivers a current proposal 401 through the shared auth error path once", async () => {
     const api = setup(() => Response.json({ error: "편집 권한이 필요합니다." }, { status: 401 }));
     const currentAccess = api.editorAccess!;
-    const error = await api.applyOps(trip.id, [], proposal).catch((reason: unknown) => reason);
+    const error = await applyProposal(api).catch((reason: unknown) => reason);
 
     expect(error).toBeInstanceOf(UnauthorizedError);
     expect(error).toMatchObject({ message: "편집 권한이 필요합니다." });
@@ -244,11 +264,27 @@ describe("editor access in useTrips", () => {
     expect(api.markUnauthorized(currentAccess)).toBe(false);
   });
 
+  it("discards an old proposal Undo response after lock and re-unlock", async () => {
+    const started = deferred<void>();
+    const pending = deferred<Response>();
+    const api = setup(() => Response.json(applied), true, {}, () => {
+      started.resolve();
+      return pending.promise;
+    });
+    const undo = api.undo(trip.id, 1).catch((error: unknown) => error);
+    await started.promise;
+    await api.lock();
+    await api.unlock("passcode");
+    pending.resolve(Response.json({ trip: applied.trip, label: "제안" }));
+
+    expect(await undo).toMatchObject({ name: "AbortError" });
+  });
+
   it("discards a successful proposal whose body finishes after the editor access changes", async () => {
     const bodyStarted = deferred<void>();
     let body!: ReadableStreamDefaultController<Uint8Array>;
     const api = setup((data) => {
-      if (data.proposalMessageId !== proposal.proposalMessageId) {
+      if (data.proposalMessageId !== "assistant") {
         expect(data.expectedVersion).toBe(1);
         return Response.json(applied);
       }
@@ -262,7 +298,7 @@ describe("editor access in useTrips", () => {
       };
       return response;
     });
-    const result = api.applyOps(trip.id, [], proposal).catch((error: unknown) => error);
+    const result = applyProposal(api).catch((error: unknown) => error);
     await bodyStarted.promise;
     await api.lock();
     await api.unlock("passcode");
@@ -270,7 +306,7 @@ describe("editor access in useTrips", () => {
     body.close();
 
     expect(await result).toMatchObject({ name: "AbortError" });
-    expect(await api.applyOps(trip.id, [], { proposalMessageId: "new" }))
+    expect(await api.applyProposal(trip.id, "new", proposal))
       .toMatchObject({ applied: 1 });
   });
 });

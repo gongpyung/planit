@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dateRange, daysInRange, isPastTrip, monthDay, safeHeroUrl, todayKstIso } from "../format";
 import { newId } from "../ids";
@@ -311,6 +312,7 @@ export function createTripsRepo(
       expectedVersion: number,
       rawOps: unknown,
       label = "일정 변경",
+      { skipUnchanged = false } = {},
     ): Promise<{ trip: Trip; applied: number; warnings: string[] }> {
       const current = await this.getTrip(id);
       if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
@@ -327,6 +329,10 @@ export function createTripsRepo(
         return { trip: current, applied: 0, warnings: [...dropped, ...result.warnings] };
       }
 
+      if (skipUnchanged && isDeepStrictEqual(tripToSnapshot(current), tripToSnapshot(result.trip))) {
+        return { trip: current, applied: 0, warnings: ["이미 일정에 반영된 내용입니다.", ...dropped, ...result.warnings] };
+      }
+
       const nextTrip: Trip = { ...result.trip, version: current.version + 1 };
       const committed = await commitTripMutation(db, current, nextTrip, label);
       return {
@@ -336,14 +342,14 @@ export function createTripsRepo(
       };
     },
 
-    async undoTrip(id: string): Promise<{ trip: Trip; label: string }> {
+    async undoTrip(id: string, expectedVersion?: number): Promise<{ trip: Trip; label: string }> {
       const current = await this.getTrip(id);
       if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
       assertEditable(current);
 
       const { data, error } = await db.rpc("undo_trip_revision", {
         p_id: id,
-        p_expected_version: current.version,
+        p_expected_version: expectedVersion ?? current.version,
         p_now: new Date().toISOString(),
       });
       if (error) throw error;

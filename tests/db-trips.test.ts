@@ -259,6 +259,33 @@ describe("trips repository", () => {
     expect(undone.trip.version).toBe(3);
   });
 
+  it("does not create an Undo revision for a proposal that already matches the itinerary", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+    const tripId = "trip-sapporo";
+
+    const result = await repo.applyTripOps(
+      tripId, 1, [{ op: "set_theme", theme: "airbnb" }], "proposal", { skipUnchanged: true },
+    );
+
+    expect(result).toMatchObject({ applied: 0, trip: { version: 1 } });
+    await expect(repo.undoTrip(tripId)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("rejects proposal Undo after a newer trip change without consuming a revision", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
+    await repo.ensureSeeded();
+    const tripId = "trip-sapporo";
+    await repo.applyTripOps(tripId, 1, [{ op: "set_theme", theme: "sakura" }], "proposal");
+    await repo.applyTripOps(tripId, 2, [{ op: "set_theme", theme: "ocean" }], "later edit");
+
+    await expect(repo.undoTrip(tripId, 2)).rejects.toBeInstanceOf(ConflictError);
+    expect(await repo.getTrip(tripId)).toMatchObject({ theme: "ocean", version: 3 });
+    expect(await repo.undoTrip(tripId)).toMatchObject({ label: "later edit", trip: { theme: "sakura" } });
+  });
+
   it("supports multi-revision undo restoring title, destination, and theme across applyTripOps and updateTripMeta", async () => {
     const db = makeInMemorySupabase();
     const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });

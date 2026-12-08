@@ -133,21 +133,23 @@ describe("stored chat panel width", () => {
 describe("ChatPanel resize separator markup", () => {
   const baseProps = {
     trip: null,
-    threads: [],
-    activeThread: null,
-    messages: [],
-    canSend: false,
-    canRetryHistory: false,
     onOpen: () => {},
     onClose: () => {},
-    onSend: () => false,
-    onNewThread: () => {},
-    onSelectThread: async () => false,
-    onRetryHistory: () => {},
-    onRenameThread: async () => true,
-    onRequestDeleteThread: () => {},
-    onApplyProposal: () => {},
-    onDismissProposal: () => {},
+    chat: {
+      threads: [],
+      activeThread: null,
+      messages: [],
+      canSend: false,
+      canRetryHistory: false,
+      sendMessage: () => false,
+      startNewThread: () => {},
+      selectThread: async () => false,
+      retryHistory: () => {},
+      renameThread: async () => ({ ok: false as const, error: null }),
+      onRequestDeleteThread: () => {},
+      applyProposal: () => {},
+      dismissProposal: () => {},
+    },
   };
 
   it("renders accessible separator attributes and width custom property when open", () => {
@@ -155,11 +157,7 @@ describe("ChatPanel resize separator markup", () => {
       React.createElement(ChatPanel, {
         ...baseProps,
         open: true,
-        width: 560,
-        minWidth: 320,
-        maxWidth: 760,
-        resizable: true,
-        isResizing: true,
+        layout: { width: 560, minWidth: 320, maxWidth: 760, resizable: true, isResizing: true },
       }),
     );
 
@@ -179,7 +177,7 @@ describe("ChatPanel resize separator markup", () => {
       React.createElement(ChatPanel, {
         ...baseProps,
         open: false,
-        resizable: true,
+        layout: { resizable: true },
       }),
     );
     expect(closedMarkup).toContain('tabindex="-1"');
@@ -188,7 +186,7 @@ describe("ChatPanel resize separator markup", () => {
       React.createElement(ChatPanel, {
         ...baseProps,
         open: true,
-        resizable: false,
+        layout: { resizable: false },
       }),
     );
     expect(mobileMarkup).toContain('tabindex="-1"');
