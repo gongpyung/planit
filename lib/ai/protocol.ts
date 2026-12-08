@@ -140,6 +140,7 @@ export type StreamingTurnState = {
   messages: ChatMessage[];
   assistantId: string;
   doneReceived: boolean;
+  thread?: ChatThread | null;
   error: string;
 };
 
@@ -278,6 +279,7 @@ export function reduceStreamingTurn(state: StreamingTurnState, sse: SseEvent): S
         ...state,
         assistantId: nextId,
         doneReceived: true,
+        thread: extractDoneThread(sse),
         messages: updateAssistant(nextId, (m) => ({
           ...m,
           steps: finalSteps && finalSteps.length > 0

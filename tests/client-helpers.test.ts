@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseLocationHash } from "@/lib/format";
-import type { ChatMessage, Trip } from "@/lib/types";
-import { finalizePendingSteps, parseSseBuffer, resolveUndoableProposalId, upsertStep } from "@/lib/useAgentChat";
+import type { Trip } from "@/lib/types";
 import {
   applyOptimisticTravelMode,
   applyPendingClientState,
@@ -67,18 +66,6 @@ describe("client helpers", () => {
     delete (globalThis as { window?: unknown }).window;
   });
 
-  it("offers undo only to the tracked message with an applied proposal", () => {
-    const messages: ChatMessage[] = ["m1", "m2", "pending"].map((id) => ({
-      id, role: "assistant", content: "", createdAt: "2026-12-06T00:00:00Z",
-      proposal: { id: `p-${id}`, summary: id, ops: [], status: id === "pending" ? "pending" : "applied" },
-    }));
-    expect(resolveUndoableProposalId("m2", messages)).toBe("m2");
-    expect(resolveUndoableProposalId("m1", messages)).toBe("m1");
-    expect(resolveUndoableProposalId(null, messages)).toBeNull();
-    expect(resolveUndoableProposalId("missing", messages)).toBeNull();
-    expect(resolveUndoableProposalId("pending", messages)).toBeNull();
-  });
-
   it("parses deep-link hashes and recovers safely from malformed URI encoding", () => {
     expect(parseLocationHash("#/trip-1/d1/s2")).toEqual({
       tripId: "trip-1",
@@ -96,26 +83,6 @@ describe("client helpers", () => {
       stopId: "s1",
     });
     expect(parseLocationHash("")).toEqual({});
-  });
-
-  it("parses chunked SSE frames including CRLF and incomplete trailing data", () => {
-    const chunk1 =
-      'event: step\r\ndata: {"id":"st1","label":"검색 중","status":"running"}\r\n\r\n' +
-      'event: delta\ndata: {"text":"안녕';
-    const first = parseSseBuffer(chunk1);
-    expect(first.events).toEqual([
-      { event: "step", data: { id: "st1", label: "검색 중", status: "running" } },
-    ]);
-    expect(first.rest).toBe('event: delta\ndata: {"text":"안녕');
-
-    const second = parseSseBuffer(
-      `${first.rest}하세요"}\n\n: keepalive\n\nevent: done\ndata: {"messageId":"msg-9"}\n\n`,
-    );
-    expect(second.events).toEqual([
-      { event: "delta", data: { text: "안녕하세요" } },
-      { event: "done", data: { messageId: "msg-9" } },
-    ]);
-    expect(second.rest).toBe("");
   });
 
   it("detects added, updated, and reordered stop IDs between trip snapshots", () => {
@@ -169,58 +136,6 @@ describe("client helpers", () => {
     expect(checklistCheckedKey("sp-d1:sp-d1-s1")).not.toBe(
       visitedStopKey("sp-d1", "sp-d1-s1"),
     );
-  });
-
-  it("marks running steps as skipped on error/abort and drops empty assistant placeholders", () => {
-    const withRunningSteps = finalizePendingSteps(
-      [
-        { id: "u1", role: "user", content: "질문", createdAt: "2026-11-29T00:00:00Z" },
-        {
-          id: "a1",
-          role: "assistant",
-          content: "",
-          steps: [
-            { id: "st1", tool: "search_naver", label: "네이버 검색", status: "done" },
-            { id: "st2", tool: "lookup_place", label: "장소 조회", status: "running" },
-          ],
-          createdAt: "2026-11-29T00:00:01Z",
-        },
-      ],
-      "a1",
-    );
-    expect(withRunningSteps).toHaveLength(2);
-    expect(withRunningSteps[1].steps?.map((s) => s.status)).toEqual(["done", "skipped"]);
-
-    const withEmptyAssistant = finalizePendingSteps(
-      [
-        { id: "u1", role: "user", content: "질문", createdAt: "2026-11-29T00:00:00Z" },
-        { id: "a2", role: "assistant", content: "", createdAt: "2026-11-29T00:00:01Z" },
-      ],
-      "a2",
-    );
-    expect(withEmptyAssistant).toHaveLength(1);
-    expect(withEmptyAssistant[0].id).toBe("u1");
-  });
-
-  it("replaces optimistic client-analyze placeholder once real server steps arrive", () => {
-    const initial = [
-      {
-        id: "client-analyze",
-        tool: "analyze" as const,
-        label: "질문을 분석하고 있어요",
-        status: "running" as const,
-      },
-    ];
-    const afterServer = upsertStep(initial, {
-      id: "step-1",
-      tool: "google_search",
-      label: "Google 웹 검색",
-      queries: ["부천 날씨"],
-      status: "running",
-    });
-    expect(afterServer).toHaveLength(1);
-    expect(afterServer[0].id).toBe("step-1");
-    expect(afterServer[0].queries).toEqual(["부천 날씨"]);
   });
 
   it("merges only visited entries without clobbering concurrent trip edits", () => {

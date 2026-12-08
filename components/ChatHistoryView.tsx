@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
 import {
   formatThreadRelativeTime,
@@ -16,6 +16,9 @@ export type ChatHistoryViewProps = {
   activeThreadId: string | null;
   loading?: boolean;
   busy?: boolean;
+  selectingThreadId: string | null;
+  error: string;
+  historyNotice: ReactNode;
   onSelectThread: (threadId: string) => Promise<void> | void;
   onRenameThread: (threadId: string, title: string) => Promise<boolean>;
   onRequestDeleteThread: (thread: ChatThread) => void;
@@ -27,6 +30,9 @@ export function ChatHistoryView({
   activeThreadId,
   loading = false,
   busy = false,
+  selectingThreadId,
+  error,
+  historyNotice,
   onSelectThread,
   onRenameThread,
   onRequestDeleteThread,
@@ -125,7 +131,7 @@ export function ChatHistoryView({
     );
   }
 
-  if (threads.length === 0) {
+  if (threads.length === 0 && !historyNotice && !error) {
     return (
       <div className="chat-history">
         <div className="chat-history__empty">
@@ -149,6 +155,9 @@ export function ChatHistoryView({
 
   return (
     <div className="chat-history">
+      {historyNotice}
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      {threads.length > 0 ? (
       <ul className="chat-history__list" aria-label="대화 기록 목록">
         {threads.map((thread) => {
           const isActive = thread.id === activeThreadId;
@@ -220,8 +229,12 @@ export function ChatHistoryView({
                     type="button"
                     className="chat-history__select"
                     disabled={busy}
+                    aria-busy={selectingThreadId === thread.id || undefined}
                     aria-current={isActive ? "true" : undefined}
-                    onClick={() => void onSelectThread(thread.id)}
+                    onClick={(event) => {
+                      event.currentTarget.focus();
+                      void onSelectThread(thread.id);
+                    }}
                   >
                     <span className="chat-history__title">{thread.title}</span>
                     <span className="chat-history__meta">
@@ -297,6 +310,7 @@ export function ChatHistoryView({
           );
         })}
       </ul>
+      ) : null}
     </div>
   );
 }
