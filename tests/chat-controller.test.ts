@@ -243,6 +243,66 @@ it("keeps the current thread intact when selected while another selection is pen
   expect(state()).toMatchObject({ activeThreadId: "older", selectingThreadId: null, canSend: true });
 });
 
+it("keeps the previously selected thread when a failed selection overlaps panel restoration", async () => {
+  const restore = Promise.withResolvers<typeof saved>();
+  const select = Promise.withResolvers<never>();
+  const previous = { ...message, id: "previous-message", content: "previously confirmed" };
+  const { controller, open, state } = setup({
+    loadTrip: vi.fn().mockResolvedValueOnce(saved).mockReturnValue(restore.promise),
+    loadThread: async (_, id) => id === "older"
+      ? { thread: thread(id), messages: [previous] }
+      : select.promise,
+  });
+  await controller.selectThread("a", "older");
+  open("a", false);
+  open();
+  const selected = controller.selectThread("a", "missing");
+  restore.resolve(saved);
+  await restore.promise;
+  expect(state()).toMatchObject({ activeThreadId: "older", messages: [previous], canSend: false });
+  select.reject(new Error("missing"));
+  expect(await selected).toBe(false);
+  expect(state()).toMatchObject({ activeThreadId: "older", messages: [previous], canSend: true, error: "missing" });
+});
+
+it("holds restoration while selecting for a trip without a confirmed target", async () => {
+  const restore = Promise.withResolvers<typeof saved>();
+  const select = Promise.withResolvers<never>();
+  const { controller, open, state } = setup({
+    loadTrip: id => id === "a" ? Promise.resolve(saved) : restore.promise,
+    loadThread: () => select.promise,
+  });
+  open("b");
+  const picked = controller.selectThread("b", "missing");
+  const recent = { ...saved, threads: [thread("b-latest", date, "b")], activeThreadId: "b-latest" };
+  restore.resolve(recent);
+  await restore.promise;
+  expect(state("b")).toMatchObject({ activeThreadId: null, messages: [], threads: recent.threads, canSend: false });
+  expect(controller.sendMessage("b", "too early")).toBe(false);
+  select.reject(new Error("missing"));
+  expect(await picked).toBe(false);
+  expect(state("b")).toMatchObject({ ...recent, canSend: true, error: "missing" });
+});
+
+it("restores the latest thread when deleting a pending selection on a trip without a confirmed target", async () => {
+  const restore = Promise.withResolvers<typeof saved>();
+  const select = Promise.withResolvers<Awaited<ReturnType<ChatTransport["loadThread"]>>>();
+  const { controller, open, state } = setup({
+    loadTrip: id => id === "a" ? Promise.resolve(saved) : restore.promise,
+    loadThread: () => select.promise,
+  });
+  open("b");
+  const picked = controller.selectThread("b", "b-old");
+  const recent = thread("b-latest", date, "b");
+  const older = thread("b-old", date, "b");
+  restore.resolve({ threads: [recent, older], activeThreadId: recent.id, messages: [message] });
+  await restore.promise;
+  expect(await controller.deleteThread("b", older.id)).toBe(true);
+  select.resolve({ thread: older, messages: [] });
+  expect(await picked).toBe(false);
+  expect(state("b")).toMatchObject({ activeThreadId: recent.id, threads: [recent], messages: [message], canSend: true });
+});
+
 it("preserves rename position and deletion across an older list read", async () => {
   const read = Promise.withResolvers<typeof saved>();
   const loadTrip = vi.fn().mockResolvedValueOnce(saved).mockReturnValue(read.promise);
@@ -296,6 +356,20 @@ it("keeps newer list activity when an earlier selection has already loaded", asy
   const recent = { ...thread("older", "2026-12-08T03:00:00Z"), messageCount: 4 };
   read.resolve({ threads: [recent, thread("latest")], activeThreadId: "older", messages: [] });
   await read.promise;
+  expect(state().activeThread).toEqual(recent);
+  expect(state().messages).toEqual([message]);
+});
+
+it("keeps list metadata when a stale selected thread finishes loading later", async () => {
+  const list = Promise.withResolvers<typeof saved>();
+  const select = Promise.withResolvers<Awaited<ReturnType<ChatTransport["loadThread"]>>>();
+  const { controller, state } = setup({ loadTrip: () => list.promise, loadThread: () => select.promise });
+  const selected = controller.selectThread("a", "older");
+  const recent = { ...thread("older", "2026-12-08T03:00:00Z"), title: "renamed", messageCount: 4 };
+  list.resolve({ threads: [recent, thread("latest")], activeThreadId: "older", messages: [] });
+  await list.promise;
+  select.resolve({ thread: thread("older"), messages: [message] });
+  expect(await selected).toBe(true);
   expect(state().activeThread).toEqual(recent);
   expect(state().messages).toEqual([message]);
 });

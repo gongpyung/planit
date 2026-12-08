@@ -45,8 +45,10 @@ interface TripChat {
   id: string;
   snapshot: Snapshot;
   needsRestore: boolean;
+  hasConfirmedTarget: boolean;
   history?: HistoryRead;
-  selection?: HistoryRead;
+  selection?: HistoryRead & { historyLoaded: boolean };
+  deferredRestore?: History;
   turn?: AbortController;
   lastApplied?: string;
 }
@@ -86,6 +88,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
     trip.selection?.request.abort();
     trip.history = undefined;
     trip.selection = undefined;
+    trip.deferredRestore = undefined;
   }
 
   function reset() {
@@ -110,10 +113,24 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
     return true;
   }
 
+  function confirmTarget(trip: TripChat) {
+    trip.hasConfirmedTarget = true;
+    trip.needsRestore = false;
+    trip.deferredRestore = undefined;
+  }
+
+  function takeDeferredRestore(trip: TripChat) {
+    const restore = trip.deferredRestore;
+    if (!restore) return {};
+    confirmTarget(trip);
+    return { activeThreadId: restore.activeThreadId, messages: restore.messages };
+  }
+
   // Replay confirmed changes that arrived while a history request was in flight.
   function changeHistory(trip: TripChat, change: HistoryChange) {
     trip.history?.changes.push(change);
     trip.selection?.changes.push(change);
+    if (trip.deferredRestore) trip.deferredRestore = change(trip.deferredRestore);
     const { threads, activeThreadId, messages } = trip.snapshot;
     return change({ threads, activeThreadId, messages });
   }
@@ -129,8 +146,10 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
       if (trip.history?.request !== request) return;
       const history = changes.reduce((current, change) => change(current), result);
       trip.history = undefined;
-      const restore = trip.needsRestore;
-      trip.needsRestore = false;
+      if (trip.selection) trip.selection.historyLoaded = true;
+      const restore = trip.needsRestore && !trip.selection;
+      if (restore) confirmTarget(trip);
+      else if (trip.needsRestore) trip.deferredRestore = history;
       publish(trip, restore ? { ...history, error: "" } : { threads: history.threads });
     } catch (error) {
       if (trip.history?.request !== request || expired(error)) return;
@@ -155,7 +174,9 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
       publish(previous, { selectingThreadId: null });
     }
     if (!nextTrip) return;
-    const trip = trips.get(nextTrip) ?? { id: nextTrip, snapshot: empty, needsRestore: false };
+    const trip = trips.get(nextTrip) ?? {
+      id: nextTrip, snapshot: empty, needsRestore: false, hasConfirmedTarget: !opened,
+    };
     trips.set(nextTrip, trip);
     trip.needsRestore = opened && !trip.turn;
     opened = true;
@@ -167,7 +188,7 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
     if (!trip || visibleTrip !== id || trip.turn || trip.snapshot.chatActionPending) return false;
     trip.selection?.request.abort();
     trip.selection = undefined;
-    trip.needsRestore = false;
+    confirmTarget(trip);
     trip.lastApplied = undefined;
     publish(trip, { activeThreadId: null, messages: [], selectingThreadId: null, error: "" });
     return true;
@@ -177,24 +198,27 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
     const trip = trips.get(id);
     if (!trip || visibleTrip !== id || !threadId || trip.turn || trip.snapshot.chatActionPending) return false;
     trip.selection?.request.abort();
+    // A failed explicit selection can fall back to the current confirmed target.
+    if (trip.hasConfirmedTarget) trip.needsRestore = false;
     if (trip.snapshot.activeThreadId === threadId && !trip.needsRestore) {
       trip.selection = undefined;
-      if (trip.snapshot.selectingThreadId || trip.snapshot.error) {
-        publish(trip, { selectingThreadId: null, error: "" });
-      }
+      publish(trip, { selectingThreadId: null, error: "" });
       return true;
     }
     const request = new AbortController();
     const changes: HistoryChange[] = [];
-    trip.selection = { request, changes };
+    const selection = { request, changes, historyLoaded: false };
+    trip.selection = selection;
     publish(trip, { selectingThreadId: threadId, error: "" });
     try {
       const { thread, messages } = await transport.loadThread(id, threadId, request.signal);
       if (trip.selection?.request !== request) return false;
       trip.selection = undefined;
-      trip.needsRestore = false;
+      confirmTarget(trip);
       const history = changes.reduce<History>((current, change) => change(current), {
-        threads: replaceThreadInPlace(trip.snapshot.threads, thread),
+        threads: selection.historyLoaded
+          ? trip.snapshot.threads
+          : replaceThreadInPlace(trip.snapshot.threads, thread),
         activeThreadId: thread.id,
         messages,
       });
@@ -204,7 +228,11 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
       if (trip.selection?.request !== request || expired(error)) return false;
       trip.selection = undefined;
       const message = error instanceof Error ? error.message : historyFailure;
-      publish(trip, { selectingThreadId: null, error: message });
+      publish(trip, {
+        ...takeDeferredRestore(trip),
+        selectingThreadId: null,
+        error: message,
+      });
       callbacks.onNotify?.(message);
       return false;
     }
@@ -353,16 +381,15 @@ export function createChatController(transport: ChatTransport, callbacks: ChatCa
             threads: removeThreadById(history.threads, threadId),
             ...(history.activeThreadId === threadId ? { activeThreadId: null, messages: [] } : {}),
           }));
-          if (!trip.selection) patch.selectingThreadId = null;
           if (trip.snapshot.activeThreadId === threadId) {
             trip.turn?.abort();
             trip.turn = undefined;
-            trip.needsRestore = false;
+            confirmTarget(trip);
             trip.lastApplied = undefined;
             patch.streamingMessageId = null;
             patch.error = "";
           }
-          publish(trip, patch);
+          publish(trip, trip.selection ? patch : { ...patch, ...takeDeferredRestore(trip), selectingThreadId: null });
         },
       );
       return result !== null;
