@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { DropdownMenu } from "radix-ui";
 import type { Trip } from "@/lib/types";
+import { tripDisplayTitle, tripFlagCode } from "@/lib/format";
 import { Icon } from "./Icon";
+import { TripFlag } from "./TripFlag";
 import { ColorModeButton } from "./ColorModeButton";
 
 export type TopUtilityBarProps = {
@@ -27,9 +29,9 @@ export type TopUtilityBarProps = {
 };
 
 function tripTabLabel(trip: Trip): string {
-  if (trip.id === "trip-sapporo") return "🇯🇵 삿포로 (26.12)";
-  if (trip.id === "trip-sydney") return "🇦🇺 시드니 (26.05)";
-  return trip.title;
+  if (trip.id === "trip-sapporo") return "삿포로 (26.12)";
+  if (trip.id === "trip-sydney") return "시드니 (26.05)";
+  return tripDisplayTitle(trip);
 }
 
 export function TopUtilityBar({
@@ -80,6 +82,7 @@ export function TopUtilityBar({
                   aria-pressed={isActive}
                   onClick={() => onSelectTrip(trip.id)}
                 >
+                  <TripFlag code={tripFlagCode(trip)} />
                   {tripTabLabel(trip)}
                 </button>
               );

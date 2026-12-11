@@ -43,17 +43,37 @@ export function dateRange(start: string, end: string): string {
   return `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}일 - ${b.getFullYear()}년 ${b.getMonth() + 1}월 ${b.getDate()}일`;
 }
 
+export type TripFlagCode = "JP" | "AU";
+
+const FLAG_CODES: readonly string[] = ["JP", "AU"];
+const LEADING_FLAG = /^([\u{1F1E6}-\u{1F1FF}]{2})\s*/u;
+
+function leadingFlagCode(title: string): { code: TripFlagCode; rest: string } | null {
+  const match = LEADING_FLAG.exec(title);
+  if (!match) return null;
+  const code = [...match[1]].map((c) => String.fromCharCode(c.codePointAt(0)! - 0x1f1e6 + 65)).join("");
+  return FLAG_CODES.includes(code) ? { code: code as TripFlagCode, rest: title.slice(match[0].length) } : null;
+}
+
+// Windows has no flag-emoji glyphs (they render as "JP"/"AU"), so flags are drawn as SVGs
+// (see TripFlag) and display titles never contain the flag emoji.
+export function tripFlagCode(trip: { id: string; title: string }): TripFlagCode | undefined {
+  if (trip.id === "trip-sapporo") return "JP";
+  if (trip.id === "trip-sydney") return "AU";
+  return leadingFlagCode(trip.title)?.code;
+}
+
 export function tripDisplayTitle(trip: { id: string; title: string }): string {
   if (
     trip.id === "trip-sapporo" &&
-    (trip.title === "삿포로 겨울 여행 ❄️" || trip.title === "🇯🇵 삿포로 26.12.17 - 26.12.20")
+    (trip.title === "삿포로 겨울 여행 ❄️" || leadingFlagCode(trip.title)?.rest === "삿포로 26.12.17 - 26.12.20")
   ) {
-    return "🇯🇵 삿포로";
+    return "삿포로";
   }
   if (trip.id === "trip-sydney" && trip.title === "콩부부 시드니 여행") {
-    return "🇦🇺 시드니";
+    return "시드니";
   }
-  return trip.title;
+  return leadingFlagCode(trip.title)?.rest ?? trip.title;
 }
 
 export function tripEyebrowDates(trip: {

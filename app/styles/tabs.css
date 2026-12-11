@@ -14,6 +14,19 @@
   margin-bottom: 0;
 }
 
+.trip-flag {
+  flex: none;
+  width: 1.3em;
+  height: 0.9em;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--line);
+  vertical-align: baseline;
+}
+
+.trip-title-row h1 .trip-flag {
+  margin-inline-end: 0.25em;
+}
+
 .dday-badge {
   display: inline-flex;
   align-items: center;

@@ -17,6 +17,7 @@
     "@dnd-kit/utilities": "3.2.2",
     "@google/genai": "^3.6.1",
     "@supabase/supabase-js": "^2.119.2",
+    "country-flag-icons": "^1.6.20",
     "lucide-react": "^1.88.0",
     "next": "^15.5.29",
     "radix-ui": "^1.8.3",

@@ -12,6 +12,7 @@ import {
   todayKstIso,
   tripCountdownBadge,
   tripDisplayTitle,
+  tripFlagCode,
   tripEndDateIso,
   tripEyebrowDates,
   tripStartDateIso,
@@ -54,17 +55,23 @@ describe("format utilities", () => {
 
   it("normalizes legacy seed titles and eyebrow dates for display", () => {
     expect(tripDisplayTitle({ id: "trip-sapporo", title: "삿포로 겨울 여행 ❄️" })).toBe(
-      "🇯🇵 삿포로",
+      "삿포로",
     );
     expect(
       tripDisplayTitle({ id: "trip-sapporo", title: "🇯🇵 삿포로 26.12.17 - 26.12.20" }),
-    ).toBe("🇯🇵 삿포로");
+    ).toBe("삿포로");
     expect(tripDisplayTitle({ id: "trip-sydney", title: "콩부부 시드니 여행" })).toBe(
-      "🇦🇺 시드니",
+      "시드니",
     );
     expect(tripDisplayTitle({ id: "trip-sydney", title: "시드니 가족 여행" })).toBe(
       "시드니 가족 여행",
     );
+    expect(tripDisplayTitle({ id: "x", title: "🇯🇵 도쿄" })).toBe("도쿄");
+    expect(tripDisplayTitle({ id: "x", title: "🇫🇷 파리" })).toBe("🇫🇷 파리");
+    expect(tripFlagCode({ id: "trip-sapporo", title: "삿포로" })).toBe("JP");
+    expect(tripFlagCode({ id: "trip-sydney", title: "시드니 가족 여행" })).toBe("AU");
+    expect(tripFlagCode({ id: "x", title: "🇯🇵 도쿄" })).toBe("JP");
+    expect(tripFlagCode({ id: "x", title: "도쿄" })).toBeUndefined();
 
     expect(
       tripEyebrowDates({

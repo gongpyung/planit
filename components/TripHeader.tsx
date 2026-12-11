@@ -6,9 +6,11 @@ import {
   safeHeroUrl,
   tripCountdownBadge,
   tripDisplayTitle,
+  tripFlagCode,
   tripEyebrowDates,
 } from "@/lib/format";
 import { LABELS } from "@/lib/labels";
+import { TripFlag } from "./TripFlag";
 import type { Trip } from "@/lib/types";
 
 export type TripHeaderProps = {
@@ -45,7 +47,10 @@ export function TripHeader({ trip }: TripHeaderProps) {
         <div className="trip-overview">
           {eyebrowText ? <p className="eyebrow">{eyebrowText}</p> : null}
           <div className="trip-title-row">
-            <h1>{heroTitle}</h1>
+            <h1>
+              <TripFlag code={tripFlagCode(trip)} />
+              {heroTitle}
+            </h1>
             {countdown ? (
               <span
                 className={`dday-badge is-${countdown.tone}`}
