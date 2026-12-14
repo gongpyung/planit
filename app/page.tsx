@@ -1,9 +1,27 @@
+import type { Metadata } from "next";
 import { HomeClient } from "@/components/HomeClient";
 import { isAuthConfigured, isEditorRequest } from "@/lib/auth";
 import { defaultTripsRepo } from "@/lib/db/trips";
 import type { Trip } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  openGraph: {
+    title: "Planit · 여행 일정 플래너",
+    description: "멀티 트립 관리와 Gemini AI 조사·일정 편집 플래너",
+    type: "website",
+    url: "https://planit.kimjunho.kr/",
+    images: [
+      {
+        url: "https://planit.kimjunho.kr/planit-share.jpg",
+        width: 1200,
+        height: 630,
+        alt: "지도 위 여행 동선과 Planit 여행 일정 플래너 로고",
+      },
+    ],
+  },
+};
 
 export default async function HomePage() {
   const [tripsResult, isEditor] = await Promise.all([
