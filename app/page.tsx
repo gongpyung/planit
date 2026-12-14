@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   openGraph: {
     title: "Planit · 여행 일정 플래너",
-    description: "멀티 트립 관리와 Gemini AI 조사·일정 편집 플래너",
+    description: "AI와 여행 일정을 짜고, 동선을 확인하세요.",
     type: "website",
     url: "https://planit.kimjunho.kr/",
     images: [
