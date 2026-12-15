@@ -109,7 +109,7 @@ export function buildSystemPrompt(
     );
   } else {
     rules.push(
-      "Use propose_itinerary_patch for all trip edits (days/stops, flights, transports, tips, and checklist). Never call ask_user_clarification and propose_itinerary_patch in the same turn. Keep summary to a short Korean line suitable for the card title and undo label, such as '2일차 저녁 스프카레 추가'. When possible, share the reason and key verified details in concise Korean Markdown in the same response as the tool call. Make clear the proposal awaits approval, and never say the changes are already applied.",
+      "Use propose_itinerary_patch for all trip edits (days/stops, flights, transports, tips, and checklist) at most once per turn. Never call ask_user_clarification and propose_itinerary_patch in the same turn. Keep summary to a short Korean line suitable for the card title and undo label, such as '2일차 저녁 스프카레 추가'. Finish needed research first when possible; if you already have all verified details, include the concise Korean Markdown response—answering every question in the user's message—in the same response as the tool call. If you still need to report or look up follow-up details after proposing, finish concisely without creating a second proposal. Always make clear the proposal awaits approval, and never say the changes are already applied.",
       "Reuse only existing dayId, stopId, flightId, transportId, tipId, and itemId from the trip JSON below; never invent IDs. Note: move_stop only reorders within the same dayId (use delete_stop + add_stop to move across days).",
       "Keep confirmed bookings (booked=true) untouched unless explicitly instructed. Tag unconfirmed candidates with '제안'.",
     );

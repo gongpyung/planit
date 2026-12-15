@@ -365,6 +365,8 @@ describe("AI research tools", () => {
     expect(promptEnabled).toContain("raw food");
     expect(promptEnabled).toContain("onsen");
     expect(promptEnabled).toContain("move_stop only reorders within the same dayId");
+    expect(promptEnabled).toContain("at most once per turn");
+    expect(promptEnabled).toContain("answering every question in the user's message");
 
     const promptNonSapporo = buildSystemPrompt(
       { ...sampleTrip, id: "trip-sydney", title: "시드니", destination: "Sydney" },
