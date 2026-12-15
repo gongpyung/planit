@@ -211,12 +211,24 @@ export function buildGeminiTools(options?: {
   readOnly?: boolean;
   naver?: boolean;
   places?: boolean;
+  allowProposal?: boolean;
+  allowClarification?: boolean;
 }): Tool[] {
   const declarations = AGENT_FUNCTION_DECLARATIONS.filter((decl) => {
-    if (options?.readOnly && decl.name === "propose_itinerary_patch") return false;
+    if (
+      (options?.readOnly || options?.allowProposal === false) &&
+      decl.name === "propose_itinerary_patch"
+    ) {
+      return false;
+    }
+    if (options?.allowClarification === false && decl.name === "ask_user_clarification") {
+      return false;
+    }
     if (options?.naver === false && decl.name === "search_naver") return false;
     if (options?.places === false && decl.name === "lookup_place") return false;
     return true;
   });
-  return [{ googleSearch: {} }, { functionDeclarations: declarations }];
+  return declarations.length > 0
+    ? [{ googleSearch: {} }, { functionDeclarations: declarations }]
+    : [{ googleSearch: {} }];
 }
