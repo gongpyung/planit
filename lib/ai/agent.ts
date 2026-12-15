@@ -212,7 +212,20 @@ function buildLightweightSynthesisRequest(input: {
 }
 
 function sanitizeMarkdownLabel(text: string): string {
-  return text.replace(/[\[\]\r\n]+/g, " ").trim();
+  return text.replace(/[\[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function sanitizeInlinePlaceText(text: string): string {
+  return text.replace(/[\r\n*]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function normalizeMarkdownUrl(url: string): string {
+  return url
+    .trim()
+    .replace(/[\r\n]+/g, "")
+    .replace(/ /g, "%20")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29");
 }
 
 export function buildCollectedResearchFallback(
@@ -221,12 +234,14 @@ export function buildCollectedResearchFallback(
 ): string {
   if (places.length > 0) {
     const lines = places.map((place) => {
+      const name = sanitizeInlinePlaceText(place.name) || "추천 장소";
+      const address = place.address ? sanitizeInlinePlaceText(place.address) : "";
       const rating =
         place.rating !== undefined
           ? `★ ${place.rating}${place.userRatingCount ? ` (${place.userRatingCount.toLocaleString("ko-KR")}건)` : ""}`
           : "";
-      const details = [rating, place.address?.trim()].filter(Boolean).join(" · ");
-      return `- **${place.name}**${details ? ` — ${details}` : ""}`;
+      const details = [rating, address].filter(Boolean).join(" · ");
+      return `- **${name}**${details ? ` — ${details}` : ""}`;
     });
     return [
       "조사 시간이 길어 현재까지 확인된 장소를 먼저 정리해 드립니다.",
@@ -239,8 +254,9 @@ export function buildCollectedResearchFallback(
 
   if (sources.length > 0) {
     const lines = sources.slice(0, 5).map((source) => {
-      const label = sanitizeMarkdownLabel(source.title) || source.url;
-      return /^https?:\/\//i.test(source.url) ? `- [${label}](${source.url})` : `- ${label}`;
+      const label = sanitizeMarkdownLabel(source.title) || sanitizeMarkdownLabel(source.url);
+      const safeUrl = normalizeMarkdownUrl(source.url);
+      return /^https?:\/\//i.test(safeUrl) ? `- [${label}](${safeUrl})` : `- ${label}`;
     });
     return [
       "조사 시간이 길어 답변을 완성하지 못했습니다. 현재까지 확인한 주요 참고 자료입니다.",
@@ -574,7 +590,25 @@ export async function runAgentTurn(params: TurnInput & {
     }
     if (params.signal?.aborted) break;
     const { modelParts, functionCalls } = response;
-    if (functionCalls.length === 0) break;
+    if (functionCalls.length === 0) {
+      if (
+        !fullText.trim() &&
+        !clarification &&
+        !proposal &&
+        (response.finishReason === "MAX_TOKENS" || places.length > 0 || sources.length > 0)
+      ) {
+        console.warn("[agent] empty research response; falling back to synthesis", {
+          model,
+          finishReason: response.finishReason,
+          thoughtChunkCount: response.thoughtChunkCount,
+          stepsCount: steps.length,
+          placesCount: places.length,
+          sourcesCount: sources.length,
+        });
+        needsSynthesis = true;
+      }
+      break;
+    }
 
     const clarificationCall = functionCalls.find((call) => call.name === "ask_user_clarification");
     if (clarificationCall) {

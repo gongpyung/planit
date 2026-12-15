@@ -5,7 +5,12 @@ import type { ChatMessage, Trip } from "@/lib/types";
 
 vi.mock("node:timers/promises", { spy: true });
 
-import { formatHistoryTurn, normalizeTurns, runAgentTurn } from "@/lib/ai/agent";
+import {
+  buildCollectedResearchFallback,
+  formatHistoryTurn,
+  normalizeTurns,
+  runAgentTurn,
+} from "@/lib/ai/agent";
 import { createDefaultProviders, type StreamClient } from "@/lib/ai/providers";
 
 const sampleTrip: Trip = {
@@ -1363,5 +1368,112 @@ describe("Gemini agent loop", () => {
     expect(result.content).toContain("[삿포로 장어덮밥 후기](https://blog.naver.com/u/1)");
     expect(result.content).not.toBe("조사를 마쳤습니다. 아래 내용을 확인해 주세요.");
     expect(result.warnings).toContain("답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.");
+  });
+
+  it("triggers LOW-thinking synthesis when a research step ends with empty text and no tool calls (e.g. MAX_TOKENS on thoughts)", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const lookupPlace = vi.fn(async () => ({
+      ok: true,
+      place: {
+        placeId: "plc-empty-1",
+        name: "스스키노 수프카레",
+        address: "삿포로 추오구",
+        rating: 4.4,
+        userRatingCount: 410,
+      },
+      sources: [],
+    }));
+
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(req);
+      if (capturedRequests.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { functionCall: { id: "pl-empty-1", name: "lookup_place", args: { query: "Susukino Soup Curry" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      if (capturedRequests.length === 2) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                finishReason: "MAX_TOKENS",
+                content: { parts: [{ thought: true, text: "생각만 하다가 토큰 상한 도달" }] },
+              },
+            ],
+          },
+        ]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: { parts: [{ text: "수집한 정보를 바탕으로 스스키노 수프카레를 추천합니다." }] },
+            },
+          ],
+        },
+      ]);
+    });
+
+    try {
+      const result = await runAgentTurn({
+        apiKey: "test-key",
+        trip: sampleTrip,
+        turns: [{ role: "user", content: "스스키노 수프카레 추천해줘" }],
+        emit: () => {},
+        providers: { streamClient: { models: { generateContentStream } }, lookupPlace },
+      });
+
+      expect(generateContentStream).toHaveBeenCalledTimes(3);
+      expect(capturedRequests[2].config.tools).toBeUndefined();
+      expect(capturedRequests[2].config.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+      expect(result.content).toBe("수집한 정보를 바탕으로 스스키노 수프카레를 추천합니다.");
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[agent] empty research response; falling back to synthesis",
+        expect.objectContaining({
+          finishReason: "MAX_TOKENS",
+          thoughtChunkCount: 1,
+          placesCount: 1,
+        }),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("sanitizes labels, escapes CommonMark URLs, strips place formatting chars, and caps sources in buildCollectedResearchFallback", () => {
+    expect(buildCollectedResearchFallback([], [])).toBe("");
+
+    const placesFallback = buildCollectedResearchFallback(
+      [{ placeId: "p1", name: "삿포로*맛집\n본점", address: "추오구\r\n1-2 **빌딩**", rating: 4.6 }],
+      [],
+    );
+    expect(placesFallback).toContain("- **삿포로 맛집 본점** — ★ 4.6 · 추오구 1-2 빌딩");
+
+    const sourcesFallback = buildCollectedResearchFallback([], [
+      { provider: "google", title: "[특집]\n삿포로 (정보)", url: " https://ko.wikipedia.org/wiki/삿포로_(도시) " },
+      { provider: "naver", title: "[]", url: "https://example.com/path with spaces" },
+      { provider: "google", title: "비안전 링크", url: "javascript:alert(1)" },
+      { provider: "naver", title: "출처 4", url: "https://example.com/4" },
+      { provider: "naver", title: "출처 5", url: "https://example.com/5" },
+      { provider: "naver", title: "출처 6 (제외)", url: "https://example.com/6" },
+    ]);
+    expect(sourcesFallback).toContain("- [특집 삿포로 (정보)](https://ko.wikipedia.org/wiki/삿포로_%28도시%29)");
+    expect(sourcesFallback).toContain("- [https://example.com/path with spaces](https://example.com/path%20with%20spaces)");
+    expect(sourcesFallback).toContain("- 비안전 링크");
+    expect(sourcesFallback).not.toContain("javascript:alert(1)");
+    expect(sourcesFallback).toContain("출처 5");
+    expect(sourcesFallback).not.toContain("출처 6 (제외)");
   });
 });
