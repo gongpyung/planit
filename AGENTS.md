@@ -8,7 +8,7 @@ For Airbnb-inspired UI work:
 - Stack is Next.js 15 App Router + TypeScript + Supabase Postgres + `@google/genai`. Prefer well-established, widely adopted libraries for complex UI or interaction patterns instead of hand-rolling them, keeping visuals aligned with `DESIGN.md` tokens.
 - Do not use Airbnb logos, wordmarks, proprietary font files, trademarked assets, or brand copy.
 - Keep `airbnb` as the default theme and preserve backward compatibility for the 6 legacy theme presets.
-- Preserve itinerary filters, category chips, map links/iframes, visited state, deep links, mobile inline maps, and print output.
+- Preserve itinerary filters, category chips, map links/day-route maps (and no-coordinate iframe fallback), visited state, deep links, mobile inline maps, and print output.
 - Run `npm test`, `npm run typecheck`, `npm run build`, and responsive browser QA at mobile (`390px`), tablet (`820px`), and desktop (`1440px`) widths for any meaningful change.
 
 ## Domain Docs

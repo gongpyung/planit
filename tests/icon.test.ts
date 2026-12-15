@@ -5,13 +5,16 @@ import { ICON_NAMES, Icon } from "@/components/Icon";
 
 describe("Icon", () => {
   it("renders every IconName via lucide-react as a decorative SVG", () => {
-    expect(ICON_NAMES.length).toBe(46);
+    expect(ICON_NAMES.length).toBe(49);
     expect(ICON_NAMES).toContain("alertTriangle");
     expect(ICON_NAMES).toContain("arrowLeft");
     expect(ICON_NAMES).toContain("car");
     expect(ICON_NAMES).toContain("compass");
     expect(ICON_NAMES).toContain("footprints");
     expect(ICON_NAMES).toContain("history");
+    expect(ICON_NAMES).toContain("locateFixed");
+    expect(ICON_NAMES).toContain("map");
+    expect(ICON_NAMES).toContain("maximize");
     expect(ICON_NAMES).toContain("messageSquare");
     expect(ICON_NAMES).not.toContain("sparkles");
     for (const name of ICON_NAMES) {
