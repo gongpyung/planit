@@ -1,3 +1,4 @@
+import { hasCoords } from "@/lib/dayRoute";
 import type { Day, OpInput, Stop, StopPatch } from "@/lib/types";
 
 export type StopFormValues = {
@@ -88,4 +89,73 @@ export function getStopDropIndex(stops: readonly Stop[], activeId: string, overI
   if (overId === null || activeId === overId || !stops.some((stop) => stop.id === activeId)) return null;
   const index = stops.findIndex((stop) => stop.id === overId);
   return index < 0 ? null : index;
+}
+
+export type StopGeocodePlan = {
+  shouldGeocode: boolean;
+  queryChanged: boolean;
+  item: { id: string; query: string; destination?: string } | null;
+};
+
+/** Decides whether saving a Stop in StopDialog needs server geocoding and whether stale coords must clear on miss. */
+export function buildStopSaveGeocodePlan(params: {
+  mode: "add" | "edit";
+  original?: Stop | null;
+  values: StopFormValues;
+  destination?: string;
+}): StopGeocodePlan {
+  const { mode, original, values, destination } = params;
+  const query = values.query || values.name;
+  if (!query) return { shouldGeocode: false, queryChanged: false, item: null };
+
+  if (mode === "add" || !original) {
+    return {
+      shouldGeocode: true,
+      queryChanged: false,
+      item: { id: "draft", query, destination },
+    };
+  }
+
+  const prevQuery = original.query.trim() || original.name.trim();
+  const queryChanged = query !== prevQuery;
+  const missingCoords = !hasCoords(original);
+
+  if (!queryChanged && !missingCoords) {
+    return { shouldGeocode: false, queryChanged: false, item: null };
+  }
+
+  return {
+    shouldGeocode: true,
+    queryChanged,
+    item: { id: original.id, query, destination },
+  };
+}
+
+/** Sends a batch of place queries to POST /api/geocode and returns sanitized coordinate hits. */
+export async function requestGeocodeBatch(
+  items: ReadonlyArray<{ id: string; query: string; destination?: string }>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Array<{ id: string; lat: number | null; lng: number | null }>> {
+  if (items.length === 0) return [];
+  try {
+    const res = await fetchImpl("/api/geocode", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ items }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      results?: Array<{ id?: string; lat?: number | null; lng?: number | null }>;
+    } | null;
+    if (!data || !Array.isArray(data.results)) return [];
+    return data.results
+      .filter((r): r is { id: string; lat: number | null; lng: number | null } => typeof r?.id === "string")
+      .map((r) => ({
+        id: r.id,
+        lat: typeof r.lat === "number" && Number.isFinite(r.lat) && Math.abs(r.lat) <= 90 ? r.lat : null,
+        lng: typeof r.lng === "number" && Number.isFinite(r.lng) && Math.abs(r.lng) <= 180 ? r.lng : null,
+      }));
+  } catch {
+    return [];
+  }
 }
