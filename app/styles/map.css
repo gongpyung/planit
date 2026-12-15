@@ -324,3 +324,55 @@ body[data-chat-resizing="true"] .route-map__canvas {
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
+
+.day-header-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Match specificity against .day-tool-btn defined later in chat.css. */
+.day-tool-btn.day-route-toggle {
+  display: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.day-tool-btn.day-route-toggle.is-active,
+.day-tool-btn.day-route-toggle.is-active:hover:not(:disabled) {
+  border-color: var(--accent-fill);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.day-route-inline {
+  display: none;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.day-route-inline__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.day-route-inline__meta {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.inline-map__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
