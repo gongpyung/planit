@@ -124,7 +124,10 @@ export type Trip = TripData & {
   updatedAt: string;
 };
 
-export type StopPatch = Partial<Omit<Stop, "id">>;
+export type StopPatch = Partial<Omit<Stop, "id" | "lat" | "lng">> & {
+  lat?: number | null;
+  lng?: number | null;
+};
 export type DayPatch = Partial<Omit<Day, "id" | "stops">>;
 export type HotelPatch = Partial<Hotel>;
 export type TripMetaPatch = Partial<

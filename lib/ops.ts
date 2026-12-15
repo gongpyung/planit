@@ -103,6 +103,11 @@ function coordinate(value: unknown, limit: number): number | undefined {
   return value;
 }
 
+function coordinateOrNull(value: unknown, limit: number): number | null | undefined {
+  if (value === null) return null;
+  return coordinate(value, limit);
+}
+
 function travelMode(value: unknown): TravelMode | undefined {
   return TRAVEL_MODES.find((m) => m === value);
 }
@@ -148,8 +153,8 @@ function stopPatchFrom(raw: unknown): StopPatch {
   const query = requiredText(s.query, LIMITS.query);
   const note = clearableText(s.note, LIMITS.note);
   const tags = stringList(s.tags);
-  const lat = coordinate(s.lat, 90);
-  const lng = coordinate(s.lng, 180);
+  const lat = coordinateOrNull(s.lat, 90);
+  const lng = coordinateOrNull(s.lng, 180);
   const booked = bool(s.booked);
   const free = bool(s.free);
 
@@ -859,7 +864,13 @@ export function applyOps(trip: Trip, ops: Op[]): ApplyResult {
         const days = [...working.days];
         days[dayIndex] = {
           ...day,
-          stops: day.stops.map((s) => (s.id === op.stopId ? { ...s, ...op.patch } : s)),
+          stops: day.stops.map((s) => {
+            if (s.id !== op.stopId) return s;
+            const merged = { ...s, ...op.patch } as Stop & { lat?: number | null; lng?: number | null };
+            if (merged.lat === null) delete merged.lat;
+            if (merged.lng === null) delete merged.lng;
+            return merged as Stop;
+          }),
         };
         working = { ...working, days };
         touchedDayIds.add(day.id);
