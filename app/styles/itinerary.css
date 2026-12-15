@@ -171,7 +171,42 @@
   min-width: 0;
 }
 
+.stop-title-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.stop-order-badge {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stop-row:has(> .stop-card.is-active) .stop-order-badge {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.stop-row.is-visited .stop-order-badge {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
 .stop-name {
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   color: var(--ink);

@@ -1,16 +1,23 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { DropdownMenu } from "radix-ui";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { StopSortList } from "./StopSortList";
+import {
+  buildDayRouteModel,
+  formatRouteDistance,
+  hasCoords,
+  type DayRouteModel,
+} from "@/lib/dayRoute";
 import { monthDay, weekday } from "@/lib/format";
 import { LABELS, TRAVEL_MODE_LABELS } from "@/lib/labels";
 import { googleEmbedUrl, googleRouteUrl } from "@/lib/maps";
 import { TRAVEL_MODES, type Day, type Hotel, type Stop, type TravelMode } from "@/lib/types";
+import { DayRouteMapCanvas } from "./DayRouteMapCanvas";
 import { Icon, type IconName } from "./Icon";
-import { StopDetails, tagClass } from "./MapPanel";
+import { MissingCoordsBanner, StopDetails, tagClass } from "./MapPanel";
 
 const TRAVEL_MODE_ICONS: Record<TravelMode, IconName> = {
   walking: "footprints",
@@ -32,6 +39,7 @@ export type ItineraryListProps = {
   visited: Set<string> | string[];
   flashingStopIds?: Set<string> | string[];
   isEditor?: boolean;
+  geocodingDayId?: string | null;
   onReorderStop?: (dayId: string, stopId: string, toIndex: number) => void;
   reorderDisabled?: boolean;
   onSelectStop: (dayId: string, stopId: string) => void;
@@ -41,6 +49,8 @@ export type ItineraryListProps = {
   onEditStop?: (dayId: string, stop: Stop) => void;
   onChangeTravelMode?: (dayId: string, travelMode: TravelMode) => void;
   onDeleteDay?: (dayId: string) => void;
+  onBackfillDayCoords?: (dayId: string) => void;
+  onExpandDayRoute?: (dayId: string) => void;
 };
 
 export function ItineraryList({
@@ -53,6 +63,7 @@ export function ItineraryList({
   visited,
   flashingStopIds,
   isEditor = false,
+  geocodingDayId = null,
   onReorderStop,
   reorderDisabled = false,
   onSelectStop,
@@ -62,7 +73,11 @@ export function ItineraryList({
   onEditStop,
   onChangeTravelMode,
   onDeleteDay,
+  onBackfillDayCoords,
+  onExpandDayRoute,
 }: ItineraryListProps) {
+  const [openRouteDayIds, setOpenRouteDayIds] = useState<Record<string, boolean>>({});
+  const [inlineFitTrigger, setInlineFitTrigger] = useState(0);
   const categorySet =
     activeCategories instanceof Set ? activeCategories : new Set(activeCategories);
   const visitedSet = visited instanceof Set ? visited : new Set(visited);
@@ -92,15 +107,38 @@ export function ItineraryList({
           ? `${monthDay(day.date)} (${dayWeekday})`
           : monthDay(day.date);
         const routeUrl = googleRouteUrl(day.stops, day.travelMode, hotelQuery);
+        const isDayRouteOpen = Boolean(openRouteDayIds[day.id]);
+        const daySelectedStopId =
+          selectedStop?.dayId === day.id
+            ? selectedStop.stopId
+            : inlineMapStop?.dayId === day.id
+              ? inlineMapStop.stopId
+              : null;
+        const dayRouteModel = buildDayRouteModel({
+          day,
+          hotel,
+          selectedStopId: daySelectedStopId,
+          visited: visitedSet,
+          activeCategories: categorySet,
+        });
+        const stopOrderMap = new Map(day.stops.map((stop, idx) => [stop.id, idx + 1]));
+        const toggleDayRoute = () =>
+          setOpenRouteDayIds((prev) => ({ ...prev, [day.id]: !prev[day.id] }));
 
         const sortable = isEditor && !!onReorderStop;
         const Row = sortable ? SortableStopRow : StopRow;
         const rowProps = (stop: Stop): StopRowProps => ({
-          dayId: day.id, stop, filtered: filteringByCategory, disabled: reorderDisabled,
+          dayId: day.id,
+          stop,
+          order: stopOrderMap.get(stop.id) ?? 1,
+          filtered: filteringByCategory,
+          disabled: reorderDisabled,
           isVisited: visitedSet.has(visitedKey(day.id, stop.id)),
           isActive: selectedStop?.dayId === day.id && selectedStop.stopId === stop.id,
           isFlashing: flashSet.has(stop.id),
-          onSelectStop, onToggleVisited, onEditStop: isEditor ? onEditStop : undefined,
+          onSelectStop,
+          onToggleVisited,
+          onEditStop: isEditor ? onEditStop : undefined,
         });
         return (
           <article key={day.id} className="day-card" data-day-card={day.id}>
@@ -198,18 +236,40 @@ export function ItineraryList({
                   >
                     {LABELS.todayRouteLink}
                   </a>
+                  <DayRouteToggleButton isOpen={isDayRouteOpen} onToggle={toggleDayRoute} />
                 </div>
               ) : (
-                <a
-                  className="route-link"
-                  href={routeUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {LABELS.todayRouteLink}
-                </a>
+                <div className="day-header-links">
+                  <a
+                    className="route-link"
+                    href={routeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {LABELS.todayRouteLink}
+                  </a>
+                  <DayRouteToggleButton isOpen={isDayRouteOpen} onToggle={toggleDayRoute} />
+                </div>
               )}
             </header>
+
+            {isDayRouteOpen ? (
+              <DayRouteInlinePanel
+                day={day}
+                dayIndex={dayIndex}
+                model={dayRouteModel}
+                hotelName={hotel.displayName || hotel.name}
+                selectedStopId={daySelectedStopId}
+                fitTrigger={inlineFitTrigger}
+                isEditor={isEditor}
+                geocodingDayId={geocodingDayId}
+                onFitRoute={() => setInlineFitTrigger((c) => c + 1)}
+                onSelectStop={onSelectStop}
+                onClose={() => setOpenRouteDayIds((prev) => ({ ...prev, [day.id]: false }))}
+                onBackfillDayCoords={onBackfillDayCoords}
+                onExpandDayRoute={onExpandDayRoute}
+              />
+            ) : null}
 
             <StopSortList
               stops={day.stops}
@@ -245,23 +305,45 @@ export function ItineraryList({
                             <div>
                               <h4>{stop.name}</h4>
                             </div>
-                            <button
-                              type="button"
-                              className="inline-map__close"
-                              aria-label={`${stop.name} 인라인 지도 닫기`}
-                              onClick={() => onCloseInlineMap?.()}
-                            >
-                              {LABELS.inlineMapClose}
-                            </button>
+                            <div className="inline-map__actions">
+                              {dayRouteModel.fitPoints.length > 0 && onExpandDayRoute ? (
+                                <button
+                                  type="button"
+                                  className="route-map__btn"
+                                  onClick={() => onExpandDayRoute(day.id)}
+                                >
+                                  <Icon name="maximize" size={14} />
+                                  전체 루트 크게 보기
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="inline-map__close"
+                                aria-label={`${stop.name} 인라인 지도 닫기`}
+                                onClick={() => onCloseInlineMap?.()}
+                              >
+                                {LABELS.inlineMapClose}
+                              </button>
+                            </div>
                           </div>
                           <div className="inline-map__frame">
-                            <iframe
-                              title={`${stop.name} Google Maps`}
-                              src={googleEmbedUrl(stop.query || stop.name)}
-                              loading="lazy"
-                              referrerPolicy="no-referrer-when-downgrade"
-                              allowFullScreen
-                            />
+                            {dayRouteModel.fitPoints.length > 0 ? (
+                              <DayRouteMapCanvas
+                                model={dayRouteModel}
+                                selectedStopId={daySelectedStopId}
+                                focusStopId={hasCoords(stop) ? stop.id : undefined}
+                                variant="inline-stop"
+                                onSelectStop={onSelectStop}
+                              />
+                            ) : (
+                              <iframe
+                                title={`${stop.name} Google Maps`}
+                                src={googleEmbedUrl(stop.query || stop.name)}
+                                loading="lazy"
+                                referrerPolicy="no-referrer-when-downgrade"
+                                allowFullScreen
+                              />
+                            )}
                           </div>
                           <div className="inline-map__details">
                             <StopDetails day={day} stop={stop} hotel={hotel} />
@@ -280,9 +362,124 @@ export function ItineraryList({
   );
 }
 
+function DayRouteToggleButton({
+  isOpen,
+  onToggle,
+}: {
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`day-tool-btn day-route-toggle${isOpen ? " is-active" : ""}`}
+      aria-expanded={isOpen}
+      onClick={onToggle}
+    >
+      <Icon name="map" size={14} />
+      {LABELS.dayRouteMap}
+    </button>
+  );
+}
+
+/** Expandable mobile inline Day route overview rendered at the top of a Day card. */
+export function DayRouteInlinePanel({
+  day,
+  dayIndex,
+  model,
+  hotelName,
+  selectedStopId,
+  fitTrigger,
+  isEditor,
+  geocodingDayId,
+  onFitRoute,
+  onSelectStop,
+  onClose,
+  onBackfillDayCoords,
+  onExpandDayRoute,
+}: {
+  day: Day;
+  dayIndex: number;
+  model: DayRouteModel;
+  hotelName?: string;
+  selectedStopId: string | null;
+  fitTrigger: number;
+  isEditor: boolean;
+  geocodingDayId: string | null;
+  onFitRoute: () => void;
+  onSelectStop: (dayId: string, stopId: string) => void;
+  onClose: () => void;
+  onBackfillDayCoords?: (dayId: string) => void;
+  onExpandDayRoute?: (dayId: string) => void;
+}) {
+  return (
+    <div className="day-route-inline">
+      <div className="day-route-inline__bar">
+        <span className="day-route-inline__meta">
+          표시 {model.pins.length}/{day.stops.length}곳
+          {model.totalDistanceMeters > 0
+            ? ` · 직선 ${formatRouteDistance(model.totalDistanceMeters)}`
+            : ""}
+        </span>
+        <div className="route-map__controls">
+          {model.fitPoints.length > 0 ? (
+            <button
+              type="button"
+              className="route-map__btn"
+              onClick={onFitRoute}
+            >
+              <Icon name="locateFixed" size={14} />
+              {LABELS.fitRoute}
+            </button>
+          ) : null}
+          {onExpandDayRoute ? (
+            <button
+              type="button"
+              className="route-map__btn"
+              onClick={() => onExpandDayRoute(day.id)}
+            >
+              <Icon name="maximize" size={14} />
+              {LABELS.expandMap}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="inline-map__close"
+            aria-label={`${dayIndex + 1}일 루트 지도 닫기`}
+            onClick={onClose}
+          >
+            {LABELS.inlineMapClose}
+          </button>
+        </div>
+      </div>
+      {model.fitPoints.length > 0 ? (
+        <DayRouteMapCanvas
+          model={model}
+          selectedStopId={selectedStopId}
+          fitTrigger={fitTrigger}
+          variant="inline-day"
+          onSelectStop={onSelectStop}
+        />
+      ) : (
+        <p className="empty-stops">좌표가 등록된 장소가 없습니다.</p>
+      )}
+      <MissingCoordsBanner
+        missingStops={model.missingStops}
+        missingHotel={model.missingHotel}
+        hotelName={hotelName}
+        dayId={day.id}
+        isEditor={isEditor}
+        geocodingDayId={geocodingDayId}
+        onBackfillDayCoords={onBackfillDayCoords}
+      />
+    </div>
+  );
+}
+
 type StopRowProps = Pick<ItineraryListProps, "onSelectStop" | "onToggleVisited" | "onEditStop"> & {
   dayId: string;
   stop: Stop;
+  order: number;
   isActive: boolean;
   isFlashing: boolean;
   isVisited: boolean;
@@ -300,7 +497,7 @@ function SortableStopRow(props: StopRowProps) {
 }
 
 function StopRow({
-  dayId, stop, isActive, isFlashing, isVisited, filtered, disabled,
+  dayId, stop, order, isActive, isFlashing, isVisited, filtered, disabled,
   onSelectStop, onToggleVisited, onEditStop, sortable, overlay = false,
 }: StopRowProps & { sortable?: ReturnType<typeof useSortable>; overlay?: boolean }) {
   const listeners = sortable?.listeners;
@@ -355,7 +552,12 @@ function StopRow({
         <span className="stop-time">{stop.time}</span>
         <span className="stop-body">
           <span className="stop-title-row">
-            <strong className="stop-name">{stop.name}</strong>
+            <span className="stop-title-lead">
+              <span className="stop-order-badge" aria-hidden="true">
+                {order}
+              </span>
+              <strong className="stop-name">{stop.name}</strong>
+            </span>
             {stop.category ? (
               <span className="stop-category">{stop.category}</span>
             ) : null}

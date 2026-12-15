@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChecklistView } from "@/components/ChecklistView";
 import { ColorModeButton } from "@/components/ColorModeButton";
 import { DayNav } from "@/components/DayNav";
+import { DayRouteModal } from "@/components/DayRouteModal";
 import { ItineraryList } from "@/components/ItineraryList";
 import { MapPanel } from "@/components/MapPanel";
 import { SummaryView } from "@/components/SummaryView";
@@ -39,6 +40,7 @@ export function SharedTripClient({
   const [inlineMapStop, setInlineMapStop] = useState<{ dayId: string; stopId: string } | null>(
     null,
   );
+  const [routeModalDayId, setRouteModalDayId] = useState<string | null>(null);
   const [visited, setVisited] = useState<string[]>(() => initialTrip?.visited ?? []);
   const itineraryRef = useRef<HTMLElement>(null);
 
@@ -76,6 +78,7 @@ export function SharedTripClient({
     setActiveTab(tab);
     if (tab !== "itinerary") {
       setInlineMapStop(null);
+      setRouteModalDayId(null);
     }
   }
 
@@ -107,6 +110,15 @@ export function SharedTripClient({
 
   function handleToggleVisited(dayId: string, stopId: string) {
     toggleLocalEntry(visitedStopKey(dayId, stopId));
+  }
+
+  function handleSelectStopFromMap(dayId: string, stopId: string) {
+    setSelectedStop({ dayId, stopId });
+    if (typeof window !== "undefined") {
+      const el = document.getElementById(`stop-${stopId}`);
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+    }
   }
 
   function handleToggleChecklistItem(itemId: string) {
@@ -212,10 +224,21 @@ export function SharedTripClient({
               }}
               onCloseInlineMap={() => setInlineMapStop(null)}
               onToggleVisited={handleToggleVisited}
+              onExpandDayRoute={(dayId) => setRouteModalDayId(dayId)}
             />
           </section>
 
-          <MapPanel hotel={trip.hotel} day={resolvedDay} stop={resolvedStop} />
+          <MapPanel
+            days={trip.days}
+            hotel={trip.hotel}
+            activeDay={effectiveActiveDay}
+            day={resolvedDay}
+            stop={resolvedStop}
+            visited={visited}
+            isEditor={false}
+            onSelectStop={handleSelectStopFromMap}
+            onExpandMap={(dayId) => setRouteModalDayId(dayId)}
+          />
         </main>
       ) : null}
 
@@ -232,6 +255,19 @@ export function SharedTripClient({
           onToggleItem={handleToggleChecklistItem}
         />
       ) : null}
+
+      <DayRouteModal
+        open={Boolean(routeModalDayId)}
+        days={trip.days}
+        hotel={trip.hotel}
+        focusedDayId={routeModalDayId}
+        selectedStopId={resolvedStop?.id ?? null}
+        visited={visited}
+        isEditor={false}
+        onClose={() => setRouteModalDayId(null)}
+        onSelectFocusedDay={(dayId) => setRouteModalDayId(dayId)}
+        onSelectStop={handleSelectStopFromMap}
+      />
     </div>
   );
 }

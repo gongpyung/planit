@@ -5,6 +5,7 @@ import { ChatWorkspace } from "@/components/ChatWorkspace";
 import { ChecklistView } from "@/components/ChecklistView";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DayNav } from "@/components/DayNav";
+import { DayRouteModal } from "@/components/DayRouteModal";
 import { ItineraryList } from "@/components/ItineraryList";
 import { MapPanel } from "@/components/MapPanel";
 import { PageSkeleton } from "@/components/PageSkeleton";
@@ -37,13 +38,22 @@ import {
   toIso,
   tripDisplayTitle,
 } from "@/lib/format";
-import { buildStopEditOps, type StopFormValues } from "@/lib/stopOrder";
+import { hasCoords } from "@/lib/dayRoute";
+import {
+  buildStopEditOps,
+  buildStopSaveGeocodePlan,
+  requestGeocodeBatch,
+  requestGeocodeBatchDetailed,
+  type StopFormValues,
+} from "@/lib/stopOrder";
 import { LABELS } from "@/lib/labels";
 import type {
   ChecklistItem,
   ChecklistItemPatch,
   FlightLeg,
+  OpInput,
   Stop,
+  StopPatch,
   TransportInfo,
   TravelMode,
   Trip,
@@ -123,6 +133,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   const [inlineMapStop, setInlineMapStop] = useState<{ dayId: string; stopId: string } | null>(
     null,
   );
+  const [routeModalDayId, setRouteModalDayId] = useState<string | null>(null);
+  const [geocodingDayId, setGeocodingDayId] = useState<string | null>(null);
   const [flashingStopIds, setFlashingStopIds] = useState<string[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatUndoBlocked, setChatUndoBlocked] = useState(false);
@@ -236,6 +248,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
       setActiveTripId(matchedTrip.id);
       setInlineMapStop(null);
+      setRouteModalDayId(null);
+      setGeocodingDayId(null);
 
       if (parsed.tab) {
         setActiveTab(parsed.tab);
@@ -327,6 +341,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     setActiveDay("all");
     setSelectedStop(null);
     setInlineMapStop(null);
+    setRouteModalDayId(null);
+    setGeocodingDayId(null);
     setActiveDialog((prev) =>
       prev?.kind === "trip" && prev.mode === "create" ? prev : null,
     );
@@ -337,6 +353,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     setActiveTab(tab);
     if (tab !== "itinerary") {
       setInlineMapStop(null);
+      setRouteModalDayId(null);
     }
   }
 
@@ -365,6 +382,15 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         ? null
         : { dayId, stopId },
     );
+  }
+
+  function handleSelectStopFromMap(dayId: string, stopId: string) {
+    setSelectedStop({ dayId, stopId });
+    if (typeof window !== "undefined") {
+      const el = document.getElementById(`stop-${stopId}`);
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+    }
   }
 
   async function handleUnlock(passcode: string) {
@@ -427,6 +453,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     setActiveDay("all");
     setSelectedStop(null);
     setInlineMapStop(null);
+    setRouteModalDayId(null);
+    setGeocodingDayId(null);
     showToast(`‘${created.title}’ 여행을 만들었습니다.`);
   }
 
@@ -444,6 +472,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       setActiveDay("all");
       setSelectedStop(null);
       setInlineMapStop(null);
+      setRouteModalDayId(null);
+      setGeocodingDayId(null);
       showToast(`‘${created.title}’ 여행으로 복제했습니다.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "여행을 복제하지 못했습니다.");
@@ -465,6 +495,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         setActiveDay("all");
         setSelectedStop(null);
         setInlineMapStop(null);
+        setRouteModalDayId(null);
+        setGeocodingDayId(null);
         showToast(`‘${targetTrip.title}’ 여행을 삭제했습니다.`);
       },
     });
@@ -556,36 +588,142 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
   async function handleSaveStop(values: StopFormValues, toIndex?: number) {
     if (!activeTrip || !canEditTrip || activeDialog?.kind !== "stop") return;
+    if (activeDialog.mode === "edit" && !stopDialogDay) {
+      throw new Error("수정할 장소를 찾을 수 없습니다.");
+    }
+    const tripId = activeTrip.id;
+
+    const plan = buildStopSaveGeocodePlan({
+      mode: activeDialog.mode,
+      original: activeDialog.mode === "edit" ? activeDialog.stop : null,
+      values,
+      destination: activeTrip.destination,
+    });
+    const geocoded =
+      plan.shouldGeocode && plan.item ? await requestGeocodeBatch([plan.item]) : [];
+    if (activeTripIdRef.current !== tripId) return;
+    const hit = geocoded[0];
 
     if (activeDialog.mode === "add") {
+      const stopInput =
+        hit && hit.lat !== null && hit.lng !== null
+          ? { ...values, lat: hit.lat, lng: hit.lng }
+          : values;
       const result = await applyOps(
-        activeTrip.id,
+        tripId,
         [
           {
             op: "add_stop",
             dayId: activeDialog.dayId,
-            stop: values,
+            stop: stopInput,
           },
         ],
         { label: `${values.name} 추가` },
       );
+      if (activeTripIdRef.current !== tripId) return;
       flashStops(result.touchedStopIds);
-      showToast(`‘${values.name}’ 장소를 추가했습니다.`, { canUndo: true });
+      showToast(`‘${values.name}’ 장소를 추가했습니다.`, { canUndo: true, tripId });
       return;
     }
 
     if (!stopDialogDay) throw new Error("수정할 장소를 찾을 수 없습니다.");
     const ops = buildStopEditOps(stopDialogDay, activeDialog.stop, values, toIndex);
+    if (plan.shouldGeocode) {
+      const coordPatch: Pick<StopPatch, "lat" | "lng"> | null =
+        hit && hit.lat !== null && hit.lng !== null
+          ? { lat: hit.lat, lng: hit.lng }
+          : plan.queryChanged
+            ? { lat: null, lng: null }
+            : null;
+      if (coordPatch) {
+        const updateOp = ops.find(
+          (op): op is Extract<OpInput, { op: "update_stop" }> => op.op === "update_stop",
+        );
+        if (updateOp) {
+          Object.assign(updateOp.patch, coordPatch);
+        } else {
+          ops.unshift({
+            op: "update_stop",
+            dayId: stopDialogDay.id,
+            stopId: activeDialog.stop.id,
+            patch: coordPatch,
+          });
+        }
+      }
+    }
     if (!ops.length) return;
     const movedOnly = ops[0].op === "move_stop";
-    const result = await applyOps(activeTrip.id, ops, {
+    const result = await applyOps(tripId, ops, {
       label: movedOnly ? `${values.name} 순서 이동` : `${values.name} 수정`,
     });
+    if (activeTripIdRef.current !== tripId) return;
     flashStops(result.touchedStopIds);
     showToast(
       movedOnly ? `‘${values.name}’ 순서를 옮겼습니다.` : `‘${values.name}’ 장소를 수정했습니다.`,
-      { canUndo: true },
+      { canUndo: true, tripId },
     );
+  }
+
+  async function handleBackfillDayCoords(dayId: string) {
+    if (!activeTrip || !canEditTrip || geocodingDayId) return;
+    const tripId = activeTrip.id;
+    const day = activeTrip.days.find((d) => d.id === dayId);
+    if (!day) return;
+
+    const items: Array<{ id: string; query: string; destination?: string }> = [];
+    for (const stop of day.stops) {
+      if (!hasCoords(stop) && (stop.query || stop.name)) {
+        items.push({ id: stop.id, query: stop.query || stop.name, destination: activeTrip.destination });
+      }
+    }
+    if (!hasCoords(activeTrip.hotel) && (activeTrip.hotel.query || activeTrip.hotel.name)) {
+      items.push({
+        id: "__hotel__",
+        query: activeTrip.hotel.query || activeTrip.hotel.name,
+        destination: activeTrip.destination,
+      });
+    }
+    if (items.length === 0) return;
+
+    setGeocodingDayId(dayId);
+    try {
+      const batch = await requestGeocodeBatchDetailed(items);
+      if (activeTripIdRef.current !== tripId) return;
+      if (!batch.ok) {
+        if (batch.status === 401) {
+          markUnauthorized();
+          showToast("편집 세션이 만료되었습니다. 다시 잠금 해제해 주세요.");
+        } else {
+          showToast(batch.error || "장소 위치를 찾지 못했습니다.", { tripId });
+        }
+        return;
+      }
+      const ops: OpInput[] = [];
+      for (const res of batch.results) {
+        if (res.lat === null || res.lng === null) continue;
+        if (res.id === "__hotel__") {
+          ops.push({ op: "set_hotel", patch: { lat: res.lat, lng: res.lng } });
+        } else {
+          ops.push({ op: "update_stop", dayId, stopId: res.id, patch: { lat: res.lat, lng: res.lng } });
+        }
+      }
+      if (ops.length === 0) {
+        showToast("새로운 위치를 찾지 못했습니다.", { tripId });
+        return;
+      }
+      const result = await applyOps(tripId, ops, { label: "장소 위치 찾기" });
+      if (activeTripIdRef.current !== tripId) return;
+      flashStops(result.touchedStopIds);
+      showToast(`${ops.length}곳의 위치를 찾았습니다.`, { canUndo: true, tripId });
+    } catch (err) {
+      if (activeTripIdRef.current === tripId) {
+        showToast(err instanceof Error ? err.message : "위치 정보를 저장하지 못했습니다.", { tripId });
+      }
+    } finally {
+      if (activeTripIdRef.current === tripId) {
+        setGeocodingDayId((curr) => (curr === dayId ? null : curr));
+      }
+    }
   }
 
   function requestDeleteStop() {
@@ -951,6 +1089,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
                 visited={visitedList}
                 flashingStopIds={flashingStopIds}
                 isEditor={canEditTrip}
+                geocodingDayId={geocodingDayId}
                 onReorderStop={handleReorderStop}
                 reorderDisabled={busy}
                 onSelectStop={handleSelectStop}
@@ -962,13 +1101,23 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
                 }
                 onChangeTravelMode={(dayId, mode) => void handleChangeTravelMode(dayId, mode)}
                 onDeleteDay={requestDeleteDay}
+                onBackfillDayCoords={(dayId) => void handleBackfillDayCoords(dayId)}
+                onExpandDayRoute={(dayId) => setRouteModalDayId(dayId)}
               />
             </section>
 
             <MapPanel
+              days={activeTrip.days}
               hotel={activeTrip.hotel}
+              activeDay={effectiveActiveDay}
               day={resolvedDay}
               stop={resolvedStop}
+              visited={visitedList}
+              isEditor={canEditTrip}
+              geocodingDayId={geocodingDayId}
+              onSelectStop={handleSelectStopFromMap}
+              onBackfillDayCoords={(dayId) => void handleBackfillDayCoords(dayId)}
+              onExpandMap={(dayId) => setRouteModalDayId(dayId)}
             />
           </main>
         ) : null}
@@ -1119,6 +1268,21 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         tripId={activeTrip.id}
         tripTitle={tripDisplayTitle(activeTrip)}
         onClose={() => setShareOpen(false)}
+      />
+
+      <DayRouteModal
+        open={Boolean(routeModalDayId)}
+        days={activeTrip.days}
+        hotel={activeTrip.hotel}
+        focusedDayId={routeModalDayId}
+        selectedStopId={resolvedStop?.id ?? null}
+        visited={visitedList}
+        isEditor={canEditTrip}
+        geocodingDayId={geocodingDayId}
+        onClose={() => setRouteModalDayId(null)}
+        onSelectFocusedDay={(dayId) => setRouteModalDayId(dayId)}
+        onSelectStop={handleSelectStopFromMap}
+        onBackfillDayCoords={(dayId) => void handleBackfillDayCoords(dayId)}
       />
 
       <ConfirmDialog

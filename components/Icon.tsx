@@ -24,9 +24,12 @@ import {
   History,
   LayoutGrid,
   Lightbulb,
+  LocateFixed,
   Lock,
   LockOpen,
+  Map as MapIcon,
   MapPin,
+  Maximize2,
   MessageSquare,
   Monitor,
   Moon,
@@ -75,8 +78,11 @@ export type IconName =
   | "history"
   | "layoutGrid"
   | "lightbulb"
+  | "locateFixed"
   | "lock"
+  | "map"
   | "mapPin"
+  | "maximize"
   | "messageSquare"
   | "monitor"
   | "moon"
@@ -123,8 +129,11 @@ const ICONS: Record<IconName, LucideIcon> = {
   history: History,
   layoutGrid: LayoutGrid,
   lightbulb: Lightbulb,
+  locateFixed: LocateFixed,
   lock: Lock,
+  map: MapIcon,
   mapPin: MapPin,
+  maximize: Maximize2,
   messageSquare: MessageSquare,
   monitor: Monitor,
   moon: Moon,
