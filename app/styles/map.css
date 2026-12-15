@@ -156,6 +156,12 @@ body[data-chat-resizing="true"] .route-map__canvas {
   pointer-events: none;
 }
 
+@media screen {
+  [data-color-mode="dark"] .route-map__canvas .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.92) saturate(0.85);
+  }
+}
+
 .route-map__pin-wrap,
 .route-map__hotel-wrap {
   background: transparent;

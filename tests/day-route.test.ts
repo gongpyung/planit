@@ -87,9 +87,49 @@ describe("dayRoute helpers", () => {
     expect(model.pins[1]).toMatchObject({ isActive: true, isDimmed: false });
     expect(model.pins[2].offset).not.toEqual(model.pins[1].offset);
     expect(model.polyline).toHaveLength(3);
-    expect(model.hotelPin).toEqual({ name: "그랜드 호텔", lat: 43.0695, lng: 141.3586 });
+    expect(model.hotelPin).toEqual({
+      name: "그랜드 호텔",
+      lat: 43.0695,
+      lng: 141.3586,
+      offset: [0, 0],
+    });
     expect(model.fitPoints).toHaveLength(4);
     expect(model.totalDistanceMeters).toBeGreaterThan(600);
+  });
+
+  it("offsets hotelPin by [-18, -10] when a plotted stop shares the hotel's coordinates", () => {
+    const dayWithHotelStop: Day = {
+      id: "d-hotel",
+      date: "2026-12-17",
+      title: "체크인",
+      summary: "",
+      travelMode: "walking",
+      stops: [
+        {
+          id: "s-hotel",
+          time: "15:00",
+          name: "그랜드 호텔 체크인",
+          category: "호텔",
+          query: "Grand Hotel",
+          lat: HOTEL.lat,
+          lng: HOTEL.lng,
+          note: "",
+          tags: [],
+        },
+      ],
+    };
+
+    const colocatedModel = buildDayRouteModel({
+      day: dayWithHotelStop,
+      hotel: HOTEL,
+    });
+    expect(colocatedModel.hotelPin?.offset).toEqual([-18, -10]);
+
+    const separateModel = buildDayRouteModel({
+      day: SAMPLE_DAYS[0],
+      hotel: HOTEL,
+    });
+    expect(separateModel.hotelPin?.offset).toEqual([0, 0]);
   });
 
   it("omits distant hotel (>100km) from fitPoints while keeping hotelPin visible", () => {

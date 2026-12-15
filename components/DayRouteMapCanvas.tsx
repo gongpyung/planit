@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { CARTO_TILE_URLS, type DayRouteModel } from "@/lib/dayRoute";
+import { MAP_TILE_CONFIG, type DayRouteModel } from "@/lib/dayRoute";
 
 export type DayRouteMapCanvasProps = {
   model: DayRouteModel;
@@ -20,11 +20,6 @@ function escapeHtml(text: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-function readColorScheme(): "light" | "dark" {
-  if (typeof document === "undefined") return "light";
-  return document.documentElement.dataset.colorMode === "dark" ? "dark" : "light";
 }
 
 function readAccentStroke(container: HTMLElement): string {
@@ -51,7 +46,6 @@ export function DayRouteMapCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const leafletRef = useRef<LeafletModule | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
-  const tileRef = useRef<import("leaflet").TileLayer | null>(null);
   const layerGroupRef = useRef<import("leaflet").LayerGroup | null>(null);
   const onSelectRef = useRef(onSelectStop);
   onSelectRef.current = onSelectStop;
@@ -107,14 +101,17 @@ export function DayRouteMapCanvas({
         className: "route-map__hotel-wrap",
         html: `<span class="route-map__hotel-pin" title="${escapeHtml(current.hotelPin.name)}">${HOTEL_PIN_SVG}</span>`,
         iconSize: [28, 28],
-        iconAnchor: [14, 14],
+        iconAnchor: [14 - current.hotelPin.offset[0], 14 - current.hotelPin.offset[1]],
       });
       L.marker([current.hotelPin.lat, current.hotelPin.lng], {
         icon: hotelIcon,
         zIndexOffset: -50,
         keyboard: false,
       })
-        .bindTooltip(escapeHtml(current.hotelPin.name), { direction: "top", offset: [0, -14] })
+        .bindTooltip(escapeHtml(current.hotelPin.name), {
+          direction: "top",
+          offset: [current.hotelPin.offset[0], -14 + current.hotelPin.offset[1]],
+        })
         .addTo(group);
     }
 
@@ -174,13 +171,10 @@ export function DayRouteMapCanvas({
       });
       mapRef.current = map;
 
-      const scheme = readColorScheme();
-      const tileLayer = L.tileLayer(CARTO_TILE_URLS[scheme], {
-        attribution: CARTO_TILE_URLS.attribution,
-        maxZoom: 20,
-        subdomains: "abcd",
+      L.tileLayer(MAP_TILE_CONFIG.url, {
+        attribution: MAP_TILE_CONFIG.attribution,
+        maxZoom: MAP_TILE_CONFIG.maxZoom,
       }).addTo(map);
-      tileRef.current = tileLayer;
 
       const group = L.layerGroup().addTo(map);
       layerGroupRef.current = group;
@@ -192,8 +186,6 @@ export function DayRouteMapCanvas({
       fitToModel(L, map, current, false);
 
       mutationObserver = new MutationObserver(() => {
-        const nextScheme = readColorScheme();
-        tileRef.current?.setUrl(CARTO_TILE_URLS[nextScheme]);
         if (leafletRef.current && mapRef.current && layerGroupRef.current) {
           renderLayers(leafletRef.current, mapRef.current, layerGroupRef.current);
         }
@@ -217,7 +209,6 @@ export function DayRouteMapCanvas({
       mutationObserver?.disconnect();
       mapRef.current?.remove();
       mapRef.current = null;
-      tileRef.current = null;
       layerGroupRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

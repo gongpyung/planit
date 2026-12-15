@@ -1,10 +1,10 @@
 import type { Day, Hotel } from "./types";
 
-export const CARTO_TILE_URLS = {
-  light: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-  dark: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+export const MAP_TILE_CONFIG = {
+  url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   attribution:
-    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19,
 } as const;
 
 export type DayRoutePin = {
@@ -25,6 +25,7 @@ export type DayRouteHotelPin = {
   name: string;
   lat: number;
   lng: number;
+  offset: [number, number];
 };
 
 export type DayRouteModel = {
@@ -149,12 +150,13 @@ export function buildDayRouteModel(params: {
   const categorySet = toStringSet(params.activeCategories);
 
   const hotelName = hotel.displayName || hotel.name || "숙소";
-  const hotelPin: DayRouteHotelPin | null = hasCoords(hotel)
-    ? { name: hotelName, lat: hotel.lat, lng: hotel.lng }
-    : null;
-  const missingHotel = Boolean((hotel.query || hotel.name) && !hotelPin);
+  const hotelCoords = hasCoords(hotel) ? { name: hotelName, lat: hotel.lat, lng: hotel.lng } : null;
+  const missingHotel = Boolean((hotel.query || hotel.name) && !hotelCoords);
 
   if (!day) {
+    const hotelPin: DayRouteHotelPin | null = hotelCoords
+      ? { ...hotelCoords, offset: [0, 0] }
+      : null;
     return {
       dayId: null,
       pins: [],
@@ -196,6 +198,17 @@ export function buildDayRouteModel(params: {
     ...pin,
     offset: offsets[idx],
   }));
+
+  const hotelOffset: [number, number] =
+    hotelCoords &&
+    pins.some(
+      (pin) => haversineMeters(hotelCoords.lat, hotelCoords.lng, pin.lat, pin.lng) < COLOCATED_THRESHOLD_M,
+    )
+      ? [-18, -10]
+      : [0, 0];
+  const hotelPin: DayRouteHotelPin | null = hotelCoords
+    ? { ...hotelCoords, offset: hotelOffset }
+    : null;
 
   const polyline: Array<[number, number]> = pins.map((pin) => [pin.lat, pin.lng]);
   let totalDistanceMeters = 0;
