@@ -169,7 +169,8 @@
     display: inline;
   }
 
-  .stop-title-row {
+  .stop-title-row,
+  .stop-title-lead {
     display: inline;
   }
 

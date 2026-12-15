@@ -256,8 +256,9 @@ export function ItineraryList({
             {isDayRouteOpen ? (
               <DayRouteInlinePanel
                 day={day}
+                dayIndex={dayIndex}
                 model={dayRouteModel}
-                selectedStopId={selectedStop?.dayId === day.id ? selectedStop.stopId : null}
+                selectedStopId={daySelectedStopId}
                 fitTrigger={inlineFitTrigger}
                 isEditor={isEditor}
                 geocodingDayId={geocodingDayId}
@@ -304,7 +305,7 @@ export function ItineraryList({
                               <h4>{stop.name}</h4>
                             </div>
                             <div className="inline-map__actions">
-                              {onExpandDayRoute ? (
+                              {dayRouteModel.fitPoints.length > 0 && onExpandDayRoute ? (
                                 <button
                                   type="button"
                                   className="route-map__btn"
@@ -383,6 +384,7 @@ function DayRouteToggleButton({
 /** Expandable mobile inline Day route overview rendered at the top of a Day card. */
 export function DayRouteInlinePanel({
   day,
+  dayIndex,
   model,
   selectedStopId,
   fitTrigger,
@@ -395,6 +397,7 @@ export function DayRouteInlinePanel({
   onExpandDayRoute,
 }: {
   day: Day;
+  dayIndex: number;
   model: DayRouteModel;
   selectedStopId: string | null;
   fitTrigger: number;
@@ -439,6 +442,7 @@ export function DayRouteInlinePanel({
           <button
             type="button"
             className="inline-map__close"
+            aria-label={`${dayIndex + 1}일 루트 지도 닫기`}
             onClick={onClose}
           >
             {LABELS.inlineMapClose}
@@ -543,10 +547,12 @@ function StopRow({
         <span className="stop-time">{stop.time}</span>
         <span className="stop-body">
           <span className="stop-title-row">
-            <span className="stop-order-badge" aria-hidden="true">
-              {order}
+            <span className="stop-title-lead">
+              <span className="stop-order-badge" aria-hidden="true">
+                {order}
+              </span>
+              <strong className="stop-name">{stop.name}</strong>
             </span>
-            <strong className="stop-name">{stop.name}</strong>
             {stop.category ? (
               <span className="stop-category">{stop.category}</span>
             ) : null}
