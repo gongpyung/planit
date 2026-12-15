@@ -677,50 +677,280 @@ describe("Gemini agent loop", () => {
     expect(events.some((e) => e.event === "sources")).toBe(true);
   });
 
-  it("streams only the approval notice without another model call when the proposal has no reply text", async () => {
+  it("continues the loop with narrowed tools and executes parallel searches when propose_itinerary_patch has no text", async () => {
     const events: Array<{ event: string; data: any }> = [];
-    const search = { functionCall: { id: "nv-skip", name: "search_naver", args: { query: "삿포로" } } };
+    const capturedRequests: any[] = [];
+    const search = {
+      functionCall: { id: "nv-wait", name: "search_naver", args: { query: "토리톤스시 마루야마점 목요일 웨이팅 예약" } },
+    };
     const patch = {
       functionCall: {
         id: "fc-prop-1",
+        name: "propose_itinerary_patch",
+        args: {
+          summary: "1일차 저녁 토리톤스시 마루야마점으로 변경",
+          ops: [{
+            op: "add_stop",
+            dayId: "sp-d1",
+            stop: {
+              time: "19:00",
+              name: "토리톤스시 마루야마점",
+              category: "식당",
+              query: "토리톤스시 마루야마점 삿포로",
+            },
+          }],
+        },
+      },
+    };
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(JSON.parse(JSON.stringify(req)));
+      if (capturedRequests.length === 1) {
+        return fakeStream([{ candidates: [{ content: { parts: [search, patch] } }] }]);
+      }
+      return fakeStream([{
+        candidates: [{
+          content: {
+            parts: [{
+              text: "1일차 저녁을 **토리톤스시 마루야마점**으로 변경하는 제안을 준비했습니다(승인 후 반영). 사전 예약은 불가하며 목요일 저녁에도 30~50분 웨이팅이 있습니다.",
+            }],
+          },
+        }],
+      }]);
+    });
+
+    const searchNaver = vi.fn(async () => ({
+      ok: true,
+      items: [{ title: "마루야마점 후기", snippet: "예약 불가, 평일 저녁 40분 대기", url: "https://blog.naver.com/triton/1" }],
+      sources: [{ provider: "naver" as const, title: "마루야마점 후기", url: "https://blog.naver.com/triton/1" }],
+    }));
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "마루야점으로 일정을 넣어줘. 예약이 가능한지, 목요일 저녁 웨이팅도 알려줘" }],
+      emit: (event, data) => events.push({ event, data }),
+      providers: { streamClient: { models: { generateContentStream } }, searchNaver },
+    });
+
+    expect(generateContentStream).toHaveBeenCalledTimes(2);
+    expect(searchNaver).toHaveBeenCalledTimes(1);
+    expect(result.proposal?.ops).toHaveLength(1);
+    expect(result.sources).toHaveLength(1);
+    expect(result.content).toContain("사전 예약은 불가");
+    expect(result.content).toContain("웨이팅");
+    // Step 2 keeps research tools but strips propose_itinerary_patch and ask_user_clarification.
+    const step2Decls = capturedRequests[1].config.tools[1].functionDeclarations.map((d: any) => d.name);
+    expect(step2Decls).toEqual(["search_naver"]);
+    const responseTurn = capturedRequests[1].contents[capturedRequests[1].contents.length - 1];
+    expect(responseTurn.parts[0].functionResponse).toMatchObject({
+      id: "nv-wait",
+      name: "search_naver",
+      response: { ok: true },
+    });
+    expect(responseTurn.parts[1].functionResponse).toMatchObject({
+      id: "fc-prop-1",
+      name: "propose_itinerary_patch",
+      response: { ok: true, opsCount: 1 },
+    });
+  });
+
+  it("bounds post-proposal follow-up research to 1 step and rejects duplicate proposals or clarifications", async () => {
+    const events: Array<{ event: string; data: any }> = [];
+    const capturedRequests: any[] = [];
+    const firstPatch = {
+      functionCall: {
+        id: "fc-prop-1",
+        name: "propose_itinerary_patch",
+        args: {
+          summary: "1일차 저녁 토리톤스시 추가",
+          ops: [{
+            op: "add_stop",
+            dayId: "sp-d1",
+            stop: { time: "19:00", name: "토리톤스시 마루야마점", category: "식당", query: "토리톤스시 마루야마점" },
+          }],
+        },
+      },
+    };
+    const duplicatePatch = {
+      functionCall: {
+        id: "fc-prop-2",
+        name: "propose_itinerary_patch",
+        args: {
+          summary: "중복 제안",
+          ops: [{ op: "set_theme", theme: "ocean" }],
+        },
+      },
+    };
+    const lateClarify = {
+      functionCall: {
+        id: "fc-clarify-late",
+        name: "ask_user_clarification",
+        args: { question: "어느 지점인가요?", options: ["마루야마점"] },
+      },
+    };
+    const followUpSearch = {
+      functionCall: {
+        id: "nv-follow",
+        name: "search_naver",
+        args: { query: "토리톤스시 마루야마점 목요일 웨이팅" },
+      },
+    };
+
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(JSON.parse(JSON.stringify(req)));
+      if (capturedRequests.length === 1) {
+        return fakeStream([{ candidates: [{ content: { parts: [firstPatch, duplicatePatch] } }] }]);
+      }
+      if (capturedRequests.length === 2) {
+        return fakeStream([{ candidates: [{ content: { parts: [followUpSearch, duplicatePatch, lateClarify] } }] }]);
+      }
+      return fakeStream([{
+        candidates: [{
+          content: {
+            parts: [{ text: "예약은 불가하며 목요일 저녁 대기 시간은 약 40분입니다. 위 제안 카드에서 적용해 주세요." }],
+          },
+        }],
+      }]);
+    });
+
+    const searchNaver = vi.fn(async () => ({
+      ok: true,
+      items: [{ title: "웨이팅 후기", snippet: "목요일 18시 기준 40분 대기", url: "https://blog.naver.com/wait/1" }],
+      sources: [{ provider: "naver" as const, title: "웨이팅 후기", url: "https://blog.naver.com/wait/1" }],
+    }));
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "마루야점 넣고 웨이팅 알려줘" }],
+      emit: (event, data) => events.push({ event, data }),
+      providers: { streamClient: { models: { generateContentStream } }, searchNaver },
+    });
+
+    // Call 1: proposal (+ rejected duplicate); Call 2: 1 post-proposal research step (+ rejected dup/clarify); Call 3: tool-free synthesis.
+    expect(generateContentStream).toHaveBeenCalledTimes(3);
+    expect(capturedRequests[2].config.tools).toBeUndefined();
+    expect(searchNaver).toHaveBeenCalledTimes(1);
+    expect(result.proposal?.summary).toBe("1일차 저녁 토리톤스시 추가");
+    expect(result.clarification).toBeUndefined();
+    expect(events.filter((e) => e.event === "proposal")).toHaveLength(1);
+    expect(events.some((e) => e.event === "clarification")).toBe(false);
+    expect(result.content).toContain("목요일 저녁 대기 시간은 약 40분");
+
+    const step1Responses = capturedRequests[1].contents[capturedRequests[1].contents.length - 1].parts;
+    expect(step1Responses[0].functionResponse.response.ok).toBe(true);
+    expect(step1Responses[1].functionResponse.response.ok).toBe(false);
+
+    const step2Responses = capturedRequests[2].contents[capturedRequests[2].contents.length - 1].parts;
+    expect(step2Responses[0].functionResponse.response.ok).toBe(true);
+    expect(step2Responses[1].functionResponse.response.ok).toBe(false);
+    expect(step2Responses[2].functionResponse.response.ok).toBe(false);
+  });
+
+  it("synthesizes after a proposal on the final step and falls back to the approval notice only when synthesis cannot produce text", async () => {
+    const events: Array<{ event: string; data: any }> = [];
+    const patch = {
+      functionCall: {
+        id: "fc-prop-last",
         name: "propose_itinerary_patch",
         args: {
           summary: "1일차 저녁 다루마 본점 추가",
           ops: [{
             op: "add_stop",
             dayId: "sp-d1",
-            stop: {
-              time: "19:00",
-              name: "다루마 본점",
-              category: "식당",
-              query: "다루마 본점 삿포로",
-            },
+            stop: { time: "19:00", name: "다루마 본점", category: "식당", query: "다루마 본점 삿포로" },
           }],
         },
       },
     };
     const generateContentStream = vi.fn()
-      .mockResolvedValueOnce(fakeStream([{ candidates: [{ content: { parts: [search, patch] } }] }]))
-      .mockRejectedValue(new Error("unexpected synthesis call"));
+      .mockResolvedValueOnce(fakeStream([{ candidates: [{ content: { parts: [patch] } }] }]))
+      .mockRejectedValue(new DOMException("Synthesis timed out", "AbortError"));
 
-    const searchNaver = vi.fn();
     const result = await runAgentTurn({
       apiKey: "test-key",
       trip: sampleTrip,
-      turns: [{ role: "user", content: "저녁 맛집 일정에 넣어줘" }],
+      turns: [{ role: "user", content: "다루마 본점 넣어주고 웨이팅 알려줘" }],
       emit: (event, data) => events.push({ event, data }),
-      providers: { streamClient: { models: { generateContentStream } }, searchNaver },
+      providers: { streamClient: { models: { generateContentStream } } },
+      timeoutMs: 10_000,
+      researchBudgetMs: 100,
     });
 
-    expect(generateContentStream).toHaveBeenCalledTimes(1);
-    expect(searchNaver).not.toHaveBeenCalled();
-    expect(result.proposal?.ops).toHaveLength(1);
-    expect(result.proposal?.summary).toBe("1일차 저녁 다루마 본점 추가");
+    // Step 0 creates proposal with no text; Step 1 hits timeout -> synthesis attempted (or skipped) -> falls back to static notice + emits warning.
     const pendingReply = "일정 변경을 제안했습니다. 아래 카드에서 내용을 확인한 뒤 적용할 수 있어요.";
+    expect(result.proposal?.ops).toHaveLength(1);
     expect(result.content).toBe(pendingReply);
     expect(events.filter((e) => e.event === "delta")).toEqual([
       { event: "delta", data: { text: pendingReply } },
     ]);
+    expect(result.warnings.length).toBeGreaterThan(0);
+    expect(events.some((e) => e.event === "warnings")).toBe(true);
+  });
+
+  it("continues after preamble text from an earlier step when the proposal step emits no text of its own", async () => {
+    const capturedRequests: any[] = [];
+    const searchNaver = vi.fn(async () => ({
+      ok: true,
+      items: [{ title: "후기", snippet: "예약 불가", url: "https://blog.naver.com/pre/1" }],
+      sources: [{ provider: "naver" as const, title: "후기", url: "https://blog.naver.com/pre/1" }],
+    }));
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(JSON.parse(JSON.stringify(req)));
+      if (capturedRequests.length === 1) {
+        return fakeStream([{
+          candidates: [{
+            content: {
+              parts: [
+                { text: "확인해 볼게요." },
+                { functionCall: { id: "nv-1", name: "search_naver", args: { query: "마루야마점 예약" } } },
+              ],
+            },
+          }],
+        }]);
+      }
+      if (capturedRequests.length === 2) {
+        return fakeStream([{
+          candidates: [{
+            content: {
+              parts: [{
+                functionCall: {
+                  id: "fc-prop-1",
+                  name: "propose_itinerary_patch",
+                  args: {
+                    summary: "1일차 저녁 변경",
+                    ops: [{
+                      op: "add_stop",
+                      dayId: "sp-d1",
+                      stop: { time: "19:00", name: "토리톤스시 마루야마점", category: "식당", query: "토리톤스시 마루야마점" },
+                    }],
+                  },
+                },
+              }],
+            },
+          }],
+        }]);
+      }
+      return fakeStream([{
+        candidates: [{
+          content: {
+            parts: [{ text: "예약은 불가하며 현장 대기만 가능합니다." }],
+          },
+        }],
+      }]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "마루야점 넣고 예약 가능한지 알려줘" }],
+      emit: () => {},
+      providers: { streamClient: { models: { generateContentStream } }, searchNaver },
+    });
+
+    expect(generateContentStream).toHaveBeenCalledTimes(3);
+    expect(result.proposal?.ops).toHaveLength(1);
+    expect(result.content).toContain("예약은 불가하며 현장 대기만 가능합니다.");
   });
 
   it("recovers from internal research timeout via synthesis turn and warning instead of throwing", async () => {
