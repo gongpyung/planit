@@ -20,10 +20,12 @@ export function StopDetails({
   day,
   stop,
   hotel,
+  showStopName = false,
 }: {
   day: Day;
   stop: Stop;
   hotel: Hotel;
+  showStopName?: boolean;
 }) {
   const placeQuery = stop.query || stop.name;
   const hotelQuery = hotel.query || hotel.name;
@@ -36,9 +38,18 @@ export function StopDetails({
 
   return (
     <>
-      <h3 className="map-details__title">
-        {dayDateLabel} · {stop.category}
-      </h3>
+      {showStopName ? (
+        <>
+          <h3 className="map-details__title">{stop.name}</h3>
+          <p className="map-details__text">
+            {dayDateLabel} · {stop.category}
+          </p>
+        </>
+      ) : (
+        <h3 className="map-details__title">
+          {dayDateLabel} · {stop.category}
+        </h3>
+      )}
       {stop.note ? <p className="map-details__text">{stop.note}</p> : null}
       {stop.tags.length > 0 ? (
         <div className="tag-row">
@@ -104,23 +115,32 @@ export function DayPills({
 
 export function MissingCoordsBanner({
   missingStops,
+  missingHotel = false,
+  hotelName,
   dayId,
   isEditor,
   geocodingDayId,
   onBackfillDayCoords,
 }: {
   missingStops: ReadonlyArray<{ stopId: string; order: number; name: string }>;
+  missingHotel?: boolean;
+  hotelName?: string;
   dayId: string | null;
   isEditor: boolean;
   geocodingDayId: string | null;
   onBackfillDayCoords?: (dayId: string) => void;
 }) {
-  if (missingStops.length === 0) return null;
+  const totalMissing = missingStops.length + (missingHotel ? 1 : 0);
+  if (totalMissing === 0) return null;
+  const missingLabels = missingStops.map((s) => `${s.order}. ${s.name}`);
+  if (missingHotel) {
+    const resolvedHotel = hotelName?.trim();
+    missingLabels.push(resolvedHotel && resolvedHotel !== "숙소" ? `숙소(${resolvedHotel})` : "숙소");
+  }
   return (
     <div className="route-map__missing">
       <p className="route-map__missing-text">
-        위치 미확인 장소 {missingStops.length}곳:{" "}
-        {missingStops.map((s) => `${s.order}. ${s.name}`).join(", ")}
+        위치 미확인 장소 {totalMissing}곳: {missingLabels.join(", ")}
       </p>
       {isEditor && dayId && onBackfillDayCoords ? (
         <button
@@ -304,6 +324,8 @@ export function MapPanel({
 
         <MissingCoordsBanner
           missingStops={model.missingStops}
+          missingHotel={model.missingHotel}
+          hotelName={hotel.displayName || hotel.name}
           dayId={focusedDay?.id ?? null}
           isEditor={isEditor}
           geocodingDayId={geocodingDayId}

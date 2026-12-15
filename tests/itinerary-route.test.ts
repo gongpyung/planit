@@ -215,6 +215,7 @@ describe("DayRouteInlinePanel", () => {
         day: emptyDay,
         dayIndex: 1,
         model,
+        hotelName: "호텔",
         selectedStopId: null,
         fitTrigger: 0,
         isEditor: false,
@@ -229,7 +230,7 @@ describe("DayRouteInlinePanel", () => {
     expect(markup).not.toContain("route-map__canvas");
     expect(markup).not.toContain("전체 맞춤");
     expect(markup).toContain('aria-label="2일 루트 지도 닫기"');
-    expect(markup).toContain("위치 미확인 장소 1곳: 1. 미확인 장소");
+    expect(markup).toContain("위치 미확인 장소 2곳: 1. 미확인 장소, 숙소(호텔)");
     expect(markup).not.toContain("자동 찾기");
   });
 });

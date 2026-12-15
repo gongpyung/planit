@@ -43,6 +43,7 @@ import {
   buildStopEditOps,
   buildStopSaveGeocodePlan,
   requestGeocodeBatch,
+  requestGeocodeBatchDetailed,
   type StopFormValues,
 } from "@/lib/stopOrder";
 import { LABELS } from "@/lib/labels";
@@ -248,6 +249,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       setActiveTripId(matchedTrip.id);
       setInlineMapStop(null);
       setRouteModalDayId(null);
+      setGeocodingDayId(null);
 
       if (parsed.tab) {
         setActiveTab(parsed.tab);
@@ -589,6 +591,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     if (activeDialog.mode === "edit" && !stopDialogDay) {
       throw new Error("수정할 장소를 찾을 수 없습니다.");
     }
+    const tripId = activeTrip.id;
 
     const plan = buildStopSaveGeocodePlan({
       mode: activeDialog.mode,
@@ -598,6 +601,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     });
     const geocoded =
       plan.shouldGeocode && plan.item ? await requestGeocodeBatch([plan.item]) : [];
+    if (activeTripIdRef.current !== tripId) return;
     const hit = geocoded[0];
 
     if (activeDialog.mode === "add") {
@@ -606,7 +610,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
           ? { ...values, lat: hit.lat, lng: hit.lng }
           : values;
       const result = await applyOps(
-        activeTrip.id,
+        tripId,
         [
           {
             op: "add_stop",
@@ -616,8 +620,9 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         ],
         { label: `${values.name} 추가` },
       );
+      if (activeTripIdRef.current !== tripId) return;
       flashStops(result.touchedStopIds);
-      showToast(`‘${values.name}’ 장소를 추가했습니다.`, { canUndo: true });
+      showToast(`‘${values.name}’ 장소를 추가했습니다.`, { canUndo: true, tripId });
       return;
     }
 
@@ -648,13 +653,14 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     }
     if (!ops.length) return;
     const movedOnly = ops[0].op === "move_stop";
-    const result = await applyOps(activeTrip.id, ops, {
+    const result = await applyOps(tripId, ops, {
       label: movedOnly ? `${values.name} 순서 이동` : `${values.name} 수정`,
     });
+    if (activeTripIdRef.current !== tripId) return;
     flashStops(result.touchedStopIds);
     showToast(
       movedOnly ? `‘${values.name}’ 순서를 옮겼습니다.` : `‘${values.name}’ 장소를 수정했습니다.`,
-      { canUndo: true },
+      { canUndo: true, tripId },
     );
   }
 
@@ -681,10 +687,19 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
 
     setGeocodingDayId(dayId);
     try {
-      const results = await requestGeocodeBatch(items);
+      const batch = await requestGeocodeBatchDetailed(items);
       if (activeTripIdRef.current !== tripId) return;
+      if (!batch.ok) {
+        if (batch.status === 401) {
+          markUnauthorized();
+          showToast("편집 세션이 만료되었습니다. 다시 잠금 해제해 주세요.");
+        } else {
+          showToast(batch.error || "장소 위치를 찾지 못했습니다.", { tripId });
+        }
+        return;
+      }
       const ops: OpInput[] = [];
-      for (const res of results) {
+      for (const res of batch.results) {
         if (res.lat === null || res.lng === null) continue;
         if (res.id === "__hotel__") {
           ops.push({ op: "set_hotel", patch: { lat: res.lat, lng: res.lng } });
@@ -693,16 +708,16 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         }
       }
       if (ops.length === 0) {
-        showToast("새로운 위치를 찾지 못했습니다.");
+        showToast("새로운 위치를 찾지 못했습니다.", { tripId });
         return;
       }
       const result = await applyOps(tripId, ops, { label: "장소 위치 찾기" });
       if (activeTripIdRef.current !== tripId) return;
       flashStops(result.touchedStopIds);
-      showToast(`${ops.length}곳의 위치를 찾았습니다.`, { canUndo: true });
+      showToast(`${ops.length}곳의 위치를 찾았습니다.`, { canUndo: true, tripId });
     } catch (err) {
       if (activeTripIdRef.current === tripId) {
-        showToast(err instanceof Error ? err.message : "위치 정보를 저장하지 못했습니다.");
+        showToast(err instanceof Error ? err.message : "위치 정보를 저장하지 못했습니다.", { tripId });
       }
     } finally {
       if (activeTripIdRef.current === tripId) {

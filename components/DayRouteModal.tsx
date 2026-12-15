@@ -126,6 +126,8 @@ export function DayRouteModal({
 
         <MissingCoordsBanner
           missingStops={model.missingStops}
+          missingHotel={model.missingHotel}
+          hotelName={hotel.displayName || hotel.name}
           dayId={focusedDay?.id ?? null}
           isEditor={isEditor}
           geocodingDayId={geocodingDayId}
@@ -134,7 +136,7 @@ export function DayRouteModal({
 
         {focusedDay && activeStop ? (
           <div className="map-details">
-            <StopDetails day={focusedDay} stop={activeStop} hotel={hotel} />
+            <StopDetails day={focusedDay} stop={activeStop} hotel={hotel} showStopName />
           </div>
         ) : null}
       </div>

@@ -193,6 +193,58 @@ describe("DayRouteModal", () => {
     expect(markup).toContain("위치 미확인 장소 1곳");
     expect(markup).toContain("찾는 중...");
     expect(markup).toContain("장소 열기");
+    const detailsStart = markup.indexOf('<div class="map-details">');
+    expect(detailsStart).toBeGreaterThan(-1);
+    const detailsMarkup = markup.slice(detailsStart);
+    expect(detailsMarkup).toContain('<h3 class="map-details__title">오도리 공원</h3>');
+    expect(detailsMarkup).toContain("12/17 (목) · 관광");
+  });
+
+  it("surfaces missing hotel coordinates in MissingCoordsBanner even when all stops have coordinates", () => {
+    const allStopCoordsDays: Day[] = [
+      {
+        id: "d1",
+        date: "2026-12-17",
+        title: "도착",
+        summary: "",
+        travelMode: "transit",
+        stops: [DAYS[0].stops[0]],
+      },
+    ];
+    const unlocatedHotel: Hotel = {
+      name: "Grand Hotel",
+      displayName: "그랜드 호텔",
+      query: "Grand Hotel",
+    };
+
+    const panelMarkup = renderToStaticMarkup(
+      React.createElement(MapPanel, {
+        days: allStopCoordsDays,
+        hotel: unlocatedHotel,
+        activeDay: "d1",
+        visited: [],
+        isEditor: true,
+        onBackfillDayCoords: () => {},
+      }),
+    );
+    expect(panelMarkup).toContain("위치 미확인 장소 1곳: 숙소(그랜드 호텔)");
+    expect(panelMarkup).toContain("자동 찾기");
+
+    const modalMarkup = renderToStaticMarkup(
+      React.createElement(DayRouteModal, {
+        open: true,
+        days: allStopCoordsDays,
+        hotel: unlocatedHotel,
+        focusedDayId: "d1",
+        visited: [],
+        isEditor: true,
+        onClose: () => {},
+        onSelectStop: () => {},
+        onBackfillDayCoords: () => {},
+      }),
+    );
+    expect(modalMarkup).toContain("위치 미확인 장소 1곳: 숙소(그랜드 호텔)");
+    expect(modalMarkup).toContain("자동 찾기");
   });
 
   it("renders subtitle when single day and empty state when zero coordinates exist", () => {
@@ -219,6 +271,7 @@ describe("DayRouteModal", () => {
 
     expect(markup).not.toContain("map-day-pills");
     expect(markup).toContain("장소 0/1곳");
+    expect(markup).toContain("위치 미확인 장소 2곳: 1. 미확인, 숙소(호텔)");
     expect(markup).toContain("좌표가 등록된 장소를 추가하면 루트 지도가 표시됩니다.");
     expect(markup).not.toContain("route-map__canvas");
     expect(markup).not.toContain("자동 찾기");

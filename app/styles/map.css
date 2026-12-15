@@ -191,7 +191,7 @@ body[data-chat-resizing="true"] .route-map__canvas {
 
 .route-map__pin.is-visited {
   background: var(--success);
-  color: var(--on-accent);
+  color: var(--on-ink);
 }
 
 .route-map__pin.is-active {
@@ -225,6 +225,45 @@ body[data-chat-resizing="true"] .route-map__canvas {
 
 .route-map__canvas .leaflet-control-attribution a {
   color: var(--route-fg);
+}
+
+.route-map__canvas .leaflet-control-zoom {
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-subtle);
+}
+
+.route-map__canvas .leaflet-bar a {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  line-height: 1;
+  border-bottom-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.route-map__canvas .leaflet-bar a:hover,
+.route-map__canvas .leaflet-bar a:focus {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.route-map__canvas .leaflet-bar a.leaflet-disabled,
+.route-map__canvas .leaflet-bar a.leaflet-disabled:hover {
+  color: var(--muted);
+  background: var(--surface-soft);
+}
+
+.route-map__canvas .leaflet-tooltip {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-subtle);
+}
+
+.route-map__canvas .leaflet-tooltip-top::before {
+  border-top-color: var(--surface);
 }
 
 .route-map__missing {
@@ -318,6 +357,7 @@ body[data-chat-resizing="true"] .route-map__canvas {
 
 .route-modal {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .route-modal__bar {

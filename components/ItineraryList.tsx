@@ -258,6 +258,7 @@ export function ItineraryList({
                 day={day}
                 dayIndex={dayIndex}
                 model={dayRouteModel}
+                hotelName={hotel.displayName || hotel.name}
                 selectedStopId={daySelectedStopId}
                 fitTrigger={inlineFitTrigger}
                 isEditor={isEditor}
@@ -386,6 +387,7 @@ export function DayRouteInlinePanel({
   day,
   dayIndex,
   model,
+  hotelName,
   selectedStopId,
   fitTrigger,
   isEditor,
@@ -399,6 +401,7 @@ export function DayRouteInlinePanel({
   day: Day;
   dayIndex: number;
   model: DayRouteModel;
+  hotelName?: string;
   selectedStopId: string | null;
   fitTrigger: number;
   isEditor: boolean;
@@ -462,6 +465,8 @@ export function DayRouteInlinePanel({
       )}
       <MissingCoordsBanner
         missingStops={model.missingStops}
+        missingHotel={model.missingHotel}
+        hotelName={hotelName}
         dayId={day.id}
         isEditor={isEditor}
         geocodingDayId={geocodingDayId}

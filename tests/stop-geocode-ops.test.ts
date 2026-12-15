@@ -6,6 +6,7 @@ import {
   buildStopSaveGeocodePlan,
   normalizeStopFormValues,
   requestGeocodeBatch,
+  requestGeocodeBatchDetailed,
 } from "@/lib/stopOrder";
 import type { Stop, Trip } from "@/lib/types";
 
@@ -133,6 +134,81 @@ describe("stop save geocoding helpers", () => {
     expect(await requestGeocodeBatch([{ id: "s1", query: "Odori" }], throwFetch as unknown as typeof fetch)).toEqual([]);
 
     expect(await requestGeocodeBatch([], okFetch as unknown as typeof fetch)).toEqual([]);
+  });
+
+  it("chunks >20 items in requestGeocodeBatchDetailed and surfaces 401/HTTP/network errors", async () => {
+    const items = Array.from({ length: 25 }, (_, i) => ({
+      id: `s${i + 1}`,
+      query: `Place ${i + 1}`,
+      destination: "삿포로",
+    }));
+
+    const chunkedFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body ?? "{}")) as {
+        items: Array<{ id: string }>;
+      };
+      return new Response(
+        JSON.stringify({
+          results: payload.items.map((item, idx) => ({
+            id: item.id,
+            lat: 43 + idx * 0.001,
+            lng: 141 + idx * 0.001,
+          })),
+        }),
+        { status: 200 },
+      );
+    });
+
+    const chunked = await requestGeocodeBatchDetailed(items, chunkedFetch as unknown as typeof fetch);
+    expect(chunked.ok).toBe(true);
+    expect(chunked.status).toBe(200);
+    expect(chunked.results).toHaveLength(25);
+    expect(chunked.results[0].id).toBe("s1");
+    expect(chunked.results[24].id).toBe("s25");
+    expect(chunkedFetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(chunkedFetch.mock.calls[0][1]?.body)).items).toHaveLength(20);
+    expect(JSON.parse(String(chunkedFetch.mock.calls[1][1]?.body)).items).toHaveLength(5);
+
+    const unauthorizedFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: "편집 세션이 필요합니다." }), { status: 401 }),
+    );
+    expect(
+      await requestGeocodeBatchDetailed(items, unauthorizedFetch as unknown as typeof fetch),
+    ).toEqual({
+      ok: false,
+      status: 401,
+      results: [],
+      error: "편집 세션이 필요합니다.",
+    });
+    expect(unauthorizedFetch).toHaveBeenCalledTimes(1);
+
+    const serverErrFetch = vi.fn(async () => new Response("Internal Error", { status: 500 }));
+    expect(
+      await requestGeocodeBatchDetailed([{ id: "s1", query: "Odori" }], serverErrFetch as unknown as typeof fetch),
+    ).toEqual({
+      ok: false,
+      status: 500,
+      results: [],
+    });
+
+    const networkErrFetch = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    expect(
+      await requestGeocodeBatchDetailed([{ id: "s1", query: "Odori" }], networkErrFetch as unknown as typeof fetch),
+    ).toEqual({
+      ok: false,
+      status: 0,
+      results: [],
+    });
+
+    const emptyFetch = vi.fn();
+    expect(await requestGeocodeBatchDetailed([], emptyFetch as unknown as typeof fetch)).toEqual({
+      ok: true,
+      status: 200,
+      results: [],
+    });
+    expect(emptyFetch).not.toHaveBeenCalled();
   });
 });
 
