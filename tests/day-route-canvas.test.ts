@@ -43,4 +43,30 @@ describe("DayRouteMapCanvas", () => {
     expect(markup).toContain("route-map__canvas");
     expect(markup).toContain("is-panel");
   });
+
+  it("renders variant classes for inline-day, inline-stop, and modal", () => {
+    const model = buildDayRouteModel({
+      day: {
+        id: "d1",
+        date: "2026-12-17",
+        title: "Day 1",
+        summary: "",
+        travelMode: "walking",
+        stops: [],
+      },
+      hotel: { name: "Hotel", displayName: "호텔", query: "Hotel" },
+    });
+
+    for (const variant of ["inline-day", "inline-stop", "modal"] as const) {
+      const markup = renderToStaticMarkup(
+        React.createElement(DayRouteMapCanvas, {
+          model,
+          variant,
+          onSelectStop: () => {},
+        }),
+      );
+      expect(markup).toContain("route-map__canvas");
+      expect(markup).toContain(`is-${variant}`);
+    }
+  });
 });

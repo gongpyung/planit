@@ -58,13 +58,16 @@ export function DayRouteMapCanvas({
 
   const modelRef = useRef(model);
   modelRef.current = model;
+  const focusStopIdRef = useRef(focusStopId);
+  focusStopIdRef.current = focusStopId;
 
   const lastFittedKeyRef = useRef<string>("");
   const lastPanKeyRef = useRef<string>("");
 
   function fitToModel(L: LeafletModule, map: import("leaflet").Map, current: DayRouteModel, animate: boolean) {
-    if (focusStopId) {
-      const target = current.pins.find((p) => p.stopId === focusStopId);
+    const activeFocusStopId = focusStopIdRef.current;
+    if (activeFocusStopId) {
+      const target = current.pins.find((p) => p.stopId === activeFocusStopId);
       if (target) {
         map.setView([target.lat, target.lng], 15, { animate: false });
         return;
@@ -135,6 +138,7 @@ export function DayRouteMapCanvas({
       const marker = L.marker([pin.lat, pin.lng], {
         icon: pinIcon,
         zIndexOffset: pin.isActive ? 500 : pin.isDimmed ? -10 : 100 + pin.order,
+        keyboard: false,
       });
 
       const label = pin.time ? `${pin.order}. ${pin.time} ${pin.name}` : `${pin.order}. ${pin.name}`;
@@ -183,7 +187,7 @@ export function DayRouteMapCanvas({
 
       renderLayers(L, map, group);
       const current = modelRef.current;
-      const fitKey = `${current.dayId ?? "none"}:${current.fitPoints.map((p) => p.join(",")).join(";")}:${focusStopId ?? ""}`;
+      const fitKey = `${current.dayId ?? "none"}:${current.fitPoints.map((p) => p.join(",")).join(";")}:${focusStopIdRef.current ?? ""}`;
       lastFittedKeyRef.current = fitKey;
       fitToModel(L, map, current, false);
 

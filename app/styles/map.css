@@ -79,7 +79,7 @@
   gap: var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 2px;
+  padding: 4px 2px;
 }
 
 .map-day-pills::-webkit-scrollbar {
@@ -88,7 +88,8 @@
 
 .map-day-pill {
   flex: 0 0 auto;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0 var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
@@ -237,6 +238,7 @@ body[data-chat-resizing="true"] .route-map__canvas {
 
 .route-map__missing-btn {
   flex: 0 0 auto;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 var(--space-3);
   border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
@@ -290,6 +292,8 @@ body[data-chat-resizing="true"] .route-map__canvas {
   display: none;
 }
 
-.modal-panel--map {
-  width: min(960px, calc(100vw - var(--space-4) * 2));
+@media (min-width: 721px) {
+  .modal-panel.modal-panel--map {
+    width: min(960px, calc(100vw - var(--space-4) * 2));
+  }
 }
