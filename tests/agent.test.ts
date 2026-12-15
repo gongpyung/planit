@@ -1251,4 +1251,117 @@ describe("Gemini agent loop", () => {
     expect(result.warnings).toContain("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
     expect(result.warnings).toContain("답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.");
   });
+
+  it("falls back to a deterministic Markdown summary of verified places when both synthesis and retry yield empty text", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const lookupPlace = vi.fn(async () => ({
+      ok: true,
+      place: {
+        placeId: "plc-fb-1",
+        name: "카도야",
+        address: "삿포로 스스키노 1-2",
+        rating: 4.5,
+        userRatingCount: 310,
+      },
+      sources: [],
+    }));
+
+    let calls = 0;
+    const generateContentStream = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [{ functionCall: { id: "pl-fb", name: "lookup_place", args: { query: "Kadoya" } } }],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      if (calls === 2) {
+        throw new DOMException("Research timed out", "TimeoutError");
+      }
+      // Both primary synthesis (3) and retry (4) produce thought-only empty text.
+      return fakeStream([
+        { candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ thought: true, text: "..." }] } }] },
+      ]);
+    });
+
+    const deltas: string[] = [];
+    try {
+      const result = await runAgentTurn({
+        apiKey: "test-key",
+        trip: sampleTrip,
+        turns: [{ role: "user", content: "스스키노 장어집 찾아줘" }],
+        emit: (event, data) => {
+          if (event === "delta" && "text" in data) deltas.push(data.text);
+        },
+        providers: { streamClient: { models: { generateContentStream } }, lookupPlace },
+        timeoutMs: 25_000,
+        researchBudgetMs: 5_000,
+      });
+
+      expect(result.content).toContain("카도야");
+      expect(result.content).toContain("4.5");
+      expect(result.content).toContain("삿포로 스스키노 1-2");
+      expect(result.content).not.toBe("조사를 마쳤습니다. 아래 내용을 확인해 주세요.");
+      expect(deltas.join("")).toBe(result.content);
+      expect(result.warnings).toContain("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
+      expect(result.warnings).toContain("답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("falls back to a source-list Markdown summary when only sources were collected and synthesis times out", async () => {
+    const searchNaver = vi.fn(async () => ({
+      ok: true,
+      items: [{ title: "삿포로 장어덮밥 후기", snippet: "맛있어요", url: "https://blog.naver.com/u/1" }],
+      sources: [
+        {
+          provider: "naver" as const,
+          title: "삿포로 장어덮밥 후기",
+          url: "https://blog.naver.com/u/1",
+          snippet: "맛있어요",
+        },
+      ],
+    }));
+
+    let calls = 0;
+    const generateContentStream = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [{ functionCall: { id: "nv-fb", name: "search_naver", args: { query: "삿포로 장어" } } }],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      throw new DOMException("Timed out", "TimeoutError");
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "장어집 후기 찾아줘" }],
+      emit: () => {},
+      providers: { streamClient: { models: { generateContentStream } }, searchNaver },
+      timeoutMs: 20_000,
+      researchBudgetMs: 5_000,
+    });
+
+    expect(result.content).toContain("[삿포로 장어덮밥 후기](https://blog.naver.com/u/1)");
+    expect(result.content).not.toBe("조사를 마쳤습니다. 아래 내용을 확인해 주세요.");
+    expect(result.warnings).toContain("답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.");
+  });
 });

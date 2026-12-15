@@ -211,6 +211,49 @@ function buildLightweightSynthesisRequest(input: {
   };
 }
 
+function sanitizeMarkdownLabel(text: string): string {
+  return text.replace(/[\[\]\r\n]+/g, " ").trim();
+}
+
+export function buildCollectedResearchFallback(
+  places: PlaceCard[],
+  sources: SourceRef[],
+): string {
+  if (places.length > 0) {
+    const lines = places.map((place) => {
+      const rating =
+        place.rating !== undefined
+          ? `★ ${place.rating}${place.userRatingCount ? ` (${place.userRatingCount.toLocaleString("ko-KR")}건)` : ""}`
+          : "";
+      const details = [rating, place.address?.trim()].filter(Boolean).join(" · ");
+      return `- **${place.name}**${details ? ` — ${details}` : ""}`;
+    });
+    return [
+      "조사 시간이 길어 현재까지 확인된 장소를 먼저 정리해 드립니다.",
+      "",
+      ...lines,
+      "",
+      "원하시는 장소를 알려주시면 상세 비교나 일정 반영을 바로 도와드릴게요.",
+    ].join("\n");
+  }
+
+  if (sources.length > 0) {
+    const lines = sources.slice(0, 5).map((source) => {
+      const label = sanitizeMarkdownLabel(source.title) || source.url;
+      return /^https?:\/\//i.test(source.url) ? `- [${label}](${source.url})` : `- ${label}`;
+    });
+    return [
+      "조사 시간이 길어 답변을 완성하지 못했습니다. 현재까지 확인한 주요 참고 자료입니다.",
+      "",
+      ...lines,
+      "",
+      "조건을 조금 좁혀서 다시 질문해 주시면 빠르게 정리해 드릴게요.",
+    ].join("\n");
+  }
+
+  return "";
+}
+
 export async function runAgentTurn(params: TurnInput & {
   apiKey: string;
   model?: string;
@@ -760,6 +803,15 @@ export async function runAgentTurn(params: TurnInput & {
           }
         }
       }
+    }
+  }
+
+  if (needsSynthesis && !params.signal?.aborted && !clarification && !proposal && !fullText.trim()) {
+    const fallbackSummary = buildCollectedResearchFallback(places, sources);
+    if (fallbackSummary) {
+      fullText = fallbackSummary;
+      params.emit("delta", { text: fullText });
+      pushUniqueWarning(SYNTHESIS_TIMEOUT_WARNING);
     }
   }
 
