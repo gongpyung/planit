@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { safeHttpUrl } from "@/lib/format";
+import { normalizeMarkdownMapLinks } from "@/lib/maps";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -35,7 +36,7 @@ export function MarkdownContent({
           },
         }}
       >
-        {content}
+        {normalizeMarkdownMapLinks(content)}
       </ReactMarkdown>
       {streaming ? <span className="md-cursor" aria-hidden="true" /> : null}
     </div>

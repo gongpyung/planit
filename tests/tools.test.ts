@@ -71,6 +71,7 @@ describe("AI research tools", () => {
     expect(res.ok).toBe(true);
     expect(res.place?.name).toBe("LeTAO Main Store");
     expect(res.place?.lat).toBe(43.1916);
+    expect(res.place?.naverMapUrl).toBeUndefined();
     expect(mockFetch).toHaveBeenCalledWith(
       "https://places.googleapis.com/v1/places:searchText",
       expect.objectContaining({
@@ -79,6 +80,37 @@ describe("AI research tools", () => {
           "X-Goog-FieldMask": expect.stringContaining("places.regularOpeningHours.weekdayDescriptions"),
         }),
       }),
+    );
+
+    const krFetch = vi.fn().mockImplementation(async () =>
+      new Response(
+        JSON.stringify({
+          places: [
+            {
+              id: "plc-kr-1",
+              displayName: { text: "런던베이글뮤지엄 안국점" },
+              formattedAddress: "대한민국 서울특별시 종로구 북촌로4길 20",
+              location: { latitude: 37.5792, longitude: 126.9862 },
+              rating: 4.5,
+              userRatingCount: 1200,
+              googleMapsUri: "https://maps.google.com/?cid=kr1",
+              businessStatus: "OPERATIONAL",
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    const krRes = await lookupPlace({ query: "런던베이글뮤지엄 안국점", region: "KR" }, krFetch as any);
+    expect(krRes.ok).toBe(true);
+    expect(krRes.place?.googleMapsUri).toBe("https://maps.google.com/?cid=kr1");
+    expect(krRes.place?.naverMapUrl).toBe(
+      `https://map.naver.com/p/search/${encodeURIComponent("런던베이글뮤지엄 안국점 서울특별시 종로구")}`,
+    );
+
+    const krByAddress = await lookupPlace({ query: "런던베이글뮤지엄 안국점" }, krFetch as any);
+    expect(krByAddress.place?.naverMapUrl).toBe(
+      `https://map.naver.com/p/search/${encodeURIComponent("런던베이글뮤지엄 안국점 서울특별시 종로구")}`,
     );
   });
 
@@ -367,6 +399,9 @@ describe("AI research tools", () => {
     expect(promptEnabled).toContain("move_stop only reorders within the same dayId");
     expect(promptEnabled).toContain("at most once per turn");
     expect(promptEnabled).toContain("answering every question in the user's message");
+    expect(promptEnabled).toContain("[Google Maps]");
+    expect(promptEnabled).toContain("[네이버 지도]");
+    expect(promptEnabled).toContain("https://map.naver.com/p/search/");
 
     const promptNonSapporo = buildSystemPrompt(
       { ...sampleTrip, id: "trip-sydney", title: "시드니", destination: "Sydney" },
@@ -388,6 +423,8 @@ describe("AI research tools", () => {
     expect(promptReadOnly).not.toContain("propose_itinerary_patch");
     expect(promptReadOnly).not.toContain("Trip theme presets");
     expect(promptReadOnly).toContain("Pregnancy safety");
+    expect(promptReadOnly).toContain("[Google Maps]");
+    expect(promptReadOnly).toContain("[네이버 지도]");
   });
 
   it("returns ok:false instead of throwing on fetch timeout or invalid JSON", async () => {

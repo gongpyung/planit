@@ -100,6 +100,12 @@ export function buildSystemPrompt(
       `  - Official address/hours/coordinates: ${capabilities.places ? "verify via lookup_place and populate query/lat/lng. Batch lookup_place for shortlisted places before replying." : "verify via googleSearch"}`,
       "Stop searching once you have enough evidence to answer. Omit details you could not verify.",
     ].join("\n"),
+    [
+      "Whenever you recommend or list specific places (including candidates or alternatives), include a clickable Markdown map link for every place:",
+      "  - Overseas places (outside South Korea): link to Google Maps as `[Google Maps](<url>)`. Use the exact `googleMapsUri` returned by `lookup_place` when available; otherwise use `https://www.google.com/maps/search/?api=1&query=<URL-encoded name + area/address>`.",
+      "  - Domestic places in South Korea (국내): link to Naver Map as `[네이버 지도](<url>)`. Use the exact `naverMapUrl` returned by `lookup_place` when available; otherwise use `https://map.naver.com/p/search/<URL-encoded name + area>`.",
+      "  - Always URL-encode spaces (`%20`) and parentheses (`%28`, `%29`) inside constructed map URLs so Markdown links render cleanly.",
+    ].join("\n"),
     "If key constraints (dates, cuisine, vibe, or which stop/day to edit) are ambiguous, call ask_user_clarification first instead of guessing.",
   ];
 

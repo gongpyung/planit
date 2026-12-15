@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ChatPanel, type ChatPanelChat } from "@/components/ChatPanel";
+import { MarkdownContent } from "@/components/MarkdownContent";
+import { PlaceCardView } from "@/components/PlaceCardView";
 import { SEED_TRIPS } from "@/lib/seed";
 
 function renderPanel(props: Partial<ChatPanelChat>) {
@@ -57,4 +59,39 @@ it("offers retry or a new draft when restoration fails with no cached messages",
   expect(panel).toMatch(/<button[^>]*>다시 시도<\/button>/);
   expect(panel).not.toMatch(/<button[^>]*disabled[^>]*aria-label="새 대화"/);
   expect(panel).toMatch(/<button[^>]*class="chat-suggestion"[^>]*disabled/);
+});
+
+it("renders clickable anchor tags for overseas Google Maps and domestic Naver Map links even with spaces or parentheses", () => {
+  const html = renderToStaticMarkup(
+    createElement(MarkdownContent, {
+      content: [
+        "- **브라세리 아다지오** — [Google Maps](https://www.google.com/maps/search/?api=1&query=브라세리 아다지오 (ブラッスリー)) (평점 4.1)",
+        "- **카페 오니온** — [네이버 지도](https://map.naver.com/p/search/카페 오니온 (안국))",
+      ].join("\n"),
+    }),
+  );
+  expect(html).toContain(
+    'href="https://www.google.com/maps/search/?api=1&amp;query=%EB%B8%8C%EB%9D%BC%EC%84%B8%EB%A6%AC%20%EC%95%84%EB%8B%A4%EC%A7%80%EC%98%A4%20%28%E3%83%96%E3%83%A9%E3%83%83%E3%82%B9%E3%83%AA%E3%83%BC%29"',
+  );
+  expect(html).toContain(">Google Maps</a>");
+  expect(html).toContain(
+    'href="https://map.naver.com/p/search/%EC%B9%B4%ED%8E%98%20%EC%98%A4%EB%8B%88%EC%98%A8%20%28%EC%95%88%EA%B5%AD%29"',
+  );
+  expect(html).toContain(">네이버 지도</a>");
+});
+
+it("passes destination context to PlaceCardView and renders summary pill for places", () => {
+  const html = renderToStaticMarkup(
+    createElement(PlaceCardView, {
+      destination: "부산",
+      places: [
+        {
+          placeId: "kr-1",
+          name: "해운대 암소갈비집",
+          address: "대한민국 부산광역시 해운대구",
+        },
+      ],
+    }),
+  );
+  expect(html).toContain("검증된 장소 1곳");
 });

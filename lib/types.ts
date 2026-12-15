@@ -203,6 +203,7 @@ export type PlaceCard = {
   lat?: number;
   lng?: number;
   googleMapsUri?: string;
+  naverMapUrl?: string;
   businessStatus?: string;
 };
 

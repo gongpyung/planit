@@ -1,6 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { ApiError, ThinkingLevel } from "@google/genai";
 import { newId } from "../ids";
+import {
+  buildNaverMapQuery,
+  isDomesticKoreaPlace,
+  naverMapSearchUrl,
+  resolvePlaceMapLink,
+} from "../maps";
 import { normalizeOps } from "../ops";
 import type {
   AgentStep,
@@ -57,12 +63,14 @@ const MAX_SOURCES = 12;
 const SYNTHESIS_PROMPT_TEXT = [
   "Tools are now disabled for this turn. Do NOT attempt to call any tools (including search_naver, lookup_place, ask_user_clarification, or propose_itinerary_patch).",
   "Write a concise, clear final response in Korean Markdown using only the verified information already collected above.",
+  "For every recommended place, include a clickable Markdown map link: `[Google Maps](<url>)` for overseas places and `[네이버 지도](<url>)` for South Korea places (using `googleMapsUri`/`naverMapUrl` from `lookup_place` or URL-encoded search links).",
   "If the user requested an itinerary edit, summarize the recommended options and briefly ask what they would like to apply next.",
 ].join("\n");
 
 const PROPOSAL_SYNTHESIS_PROMPT_TEXT = [
   "Tools are now disabled for this turn. Do NOT attempt to call any tools (including search_naver, lookup_place, ask_user_clarification, or propose_itinerary_patch).",
   "Write a concise, clear final response in Korean Markdown based on the research results and the pending itinerary change proposal above.",
+  "For every recommended place, include a clickable Markdown map link: `[Google Maps](<url>)` for overseas places and `[네이버 지도](<url>)` for South Korea places (using `googleMapsUri`/`naverMapUrl` from `lookup_place` or URL-encoded search links).",
   "Answer every question in the user's request (such as reservations, wait times, or alternatives), summarize the key verified details for the proposal, and make clear the proposal awaits user approval (never say changes are already applied).",
 ].join("\n");
 
@@ -176,6 +184,7 @@ function buildLightweightSynthesisRequest(input: {
   const systemLines = [
     "You are Planit's travel research assistant. Reply concisely and accurately in Korean Markdown.",
     "Use only the verified places and search snippets provided in the user message. Omit any detail that is not provided.",
+    "For every recommended place, include a clickable Markdown map link (`[Google Maps](<url>)` for overseas places, `[네이버 지도](<url>)` for South Korea places) using the map links provided below or URL-encoded search links.",
     "If the user asked to edit the itinerary, briefly explain which options are ready and ask which choice to apply next.",
     ...constraints.map((c, idx) => `Constraint ${idx + 1}: ${c}`),
   ];
@@ -187,11 +196,13 @@ function buildLightweightSynthesisRequest(input: {
 
   if (input.places.length > 0) {
     const placeLines = input.places.map((p) => {
+      const mapLink = resolvePlaceMapLink(p, { destination: input.destination });
       const meta = [
         p.rating !== undefined ? `평점 ${p.rating}${p.userRatingCount ? ` (${p.userRatingCount}건)` : ""}` : "",
         p.address ? `주소: ${p.address}` : "",
         p.hours?.length ? `영업시간: ${p.hours.slice(0, 2).join(" / ")}` : "",
         p.businessStatus && p.businessStatus !== "OPERATIONAL" ? `상태: ${p.businessStatus}` : "",
+        `지도: [${mapLink.label}](${normalizeMarkdownUrl(mapLink.url)})`,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -238,6 +249,7 @@ function normalizeMarkdownUrl(url: string): string {
 export function buildCollectedResearchFallback(
   places: PlaceCard[],
   sources: SourceRef[],
+  destination?: string,
 ): string {
   if (places.length > 0) {
     const lines = places.map((place) => {
@@ -247,7 +259,10 @@ export function buildCollectedResearchFallback(
         place.rating !== undefined
           ? `★ ${place.rating}${place.userRatingCount ? ` (${place.userRatingCount.toLocaleString("ko-KR")}건)` : ""}`
           : "";
-      const details = [rating, address].filter(Boolean).join(" · ");
+      const mapLink = resolvePlaceMapLink(place, { destination });
+      const safeMapUrl = normalizeMarkdownUrl(mapLink.url);
+      const linkText = /^https?:\/\//i.test(safeMapUrl) ? `[${mapLink.label}](${safeMapUrl})` : "";
+      const details = [rating, address, linkText].filter(Boolean).join(" · ");
       return `- **${name}**${details ? ` — ${details}` : ""}`;
     });
     return [
@@ -719,19 +734,31 @@ export async function runAgentTurn(params: TurnInput & {
         asyncTasks.push({
           idx,
           run: async (signal) => {
+            const region = typeof call.args.region === "string" ? call.args.region : undefined;
             const res = await providers.lookupPlace?.({
               query,
-              region: typeof call.args.region === "string" ? call.args.region : undefined,
+              region,
             }, { signal }) ?? unavailablePlaceLookup();
+            const enrichedPlace =
+              res.place &&
+              !res.place.naverMapUrl &&
+              isDomesticKoreaPlace(res.place, { region, destination: params.trip.destination })
+                ? {
+                    ...res.place,
+                    naverMapUrl: naverMapSearchUrl(
+                      buildNaverMapQuery(res.place.name, res.place.address),
+                    ),
+                  }
+                : res.place;
             if (!params.signal?.aborted) {
               step.status = res.ok ? "done" : "skipped";
-              step.detail = res.place ? res.place.name : res.note;
+              step.detail = enrichedPlace ? enrichedPlace.name : res.note;
               params.emit("step", { ...step });
-              if (res.place && appendUniquePlace(places, res.place)) {
+              if (enrichedPlace && appendUniquePlace(places, enrichedPlace)) {
                 params.emit("places", { places: [...places] });
               }
             }
-            return makeFunctionResponse(call, { ok: res.ok, note: res.note, place: res.place });
+            return makeFunctionResponse(call, { ok: res.ok, note: res.note, place: enrichedPlace });
           },
         });
       } else if (call.name === "propose_itinerary_patch") {
@@ -894,7 +921,7 @@ export async function runAgentTurn(params: TurnInput & {
   }
 
   if (needsSynthesis && !params.signal?.aborted && !clarification && !proposal && !fullText.trim()) {
-    const fallbackSummary = buildCollectedResearchFallback(places, sources);
+    const fallbackSummary = buildCollectedResearchFallback(places, sources, params.trip.destination);
     if (fallbackSummary) {
       fullText = fallbackSummary;
       params.emit("delta", { text: fullText });

@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { safeHttpUrl } from "@/lib/format";
-import { googleSearchUrl } from "@/lib/maps";
+import { resolvePlaceMapLink } from "@/lib/maps";
 import type { PlaceCard, SourceRef } from "@/lib/types";
 import { Icon } from "./Icon";
 
 export type PlaceCardViewProps = {
   places?: PlaceCard[];
   sources?: SourceRef[];
+  destination?: string;
 };
 
 const PROVIDER_LABELS: Record<SourceRef["provider"], string> = {
@@ -37,7 +38,7 @@ function summarizeHours(hours?: string[]): string {
   return todayLine ?? hours[0];
 }
 
-export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps) {
+export function PlaceCardView({ places = [], sources = [], destination }: PlaceCardViewProps) {
   const [expanded, setExpanded] = useState(false);
 
   const uniquePlaces: PlaceCard[] = [];
@@ -110,9 +111,7 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
           {uniquePlaces.length > 0 ? (
             <div className="place-list">
               {uniquePlaces.map((place, index) => {
-                const mapsUrl =
-                  safeHttpUrl(place.googleMapsUri) ||
-                  googleSearchUrl(place.address ? `${place.name} ${place.address}` : place.name);
+                const mapLink = resolvePlaceMapLink(place, { destination });
                 const hoursSummary = summarizeHours(place.hours);
                 const statusNote =
                   place.businessStatus && place.businessStatus !== "OPERATIONAL"
@@ -144,10 +143,11 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
 
                     <a
                       className="place-card__map-link"
-                      href={mapsUrl}
+                      href={mapLink.url}
                       target="_blank"
                       rel="noreferrer"
-                      aria-label={`${place.name} Google Maps에서 보기`}
+                      aria-label={`${place.name} ${mapLink.label}에서 보기`}
+                      title={`${mapLink.label}에서 보기`}
                     >
                       <span className="place-card__map-circle" aria-hidden="true">
                         <Icon name="arrowUpRight" size={16} />

@@ -532,7 +532,11 @@ export function ChatPanel({
 
                   {message.role === "assistant" &&
                   (message.places?.length || message.sources?.length) ? (
-                    <PlaceCardView places={message.places} sources={message.sources} />
+                    <PlaceCardView
+                      places={message.places}
+                      sources={message.sources}
+                      destination={trip?.destination}
+                    />
                   ) : null}
 
                   {message.role === "assistant" && message.clarification ? (

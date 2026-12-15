@@ -1688,8 +1688,26 @@ describe("Gemini agent loop", () => {
     const placesFallback = buildCollectedResearchFallback(
       [{ placeId: "p1", name: "삿포로*맛집\n본점", address: "추오구\r\n1-2 **빌딩**", rating: 4.6 }],
       [],
+      "삿포로, 홋카이도",
     );
     expect(placesFallback).toContain("- **삿포로 맛집 본점** — ★ 4.6 · 추오구 1-2 빌딩");
+    expect(placesFallback).toContain("[Google Maps](https://www.google.com/maps/search/?api=1&query=");
+
+    const domesticFallback = buildCollectedResearchFallback(
+      [
+        {
+          placeId: "p2",
+          name: "해운대 암소갈비집",
+          address: "대한민국 부산광역시 해운대구",
+          rating: 4.4,
+        },
+      ],
+      [],
+      "부산",
+    );
+    expect(domesticFallback).toContain(
+      `[네이버 지도](https://map.naver.com/p/search/${encodeURIComponent("해운대 암소갈비집 부산광역시 해운대구")})`,
+    );
 
     const sourcesFallback = buildCollectedResearchFallback([], [
       { provider: "google", title: "[특집]\n삿포로 (정보)", url: " https://ko.wikipedia.org/wiki/삿포로_(도시) " },
@@ -1705,5 +1723,96 @@ describe("Gemini agent loop", () => {
     expect(sourcesFallback).not.toContain("javascript:alert(1)");
     expect(sourcesFallback).toContain("출처 5");
     expect(sourcesFallback).not.toContain("출처 6 (제외)");
+  });
+
+  it("enriches domestic lookup_place results with naverMapUrl using trip destination and includes map links in synthesis prompt", async () => {
+    const domesticTrip: Trip = {
+      ...sampleTrip,
+      id: "trip-busan",
+      title: "부산 여행",
+      destination: "부산, 대한민국",
+    };
+
+    const lookupPlace = vi.fn(async () => ({
+      ok: true,
+      place: {
+        placeId: "plc-busan-1",
+        name: "돼지국밥 본점",
+        address: "부산광역시 수영구 광안로 12",
+        rating: 4.5,
+        googleMapsUri: "https://maps.google.com/?cid=busan1",
+      },
+      sources: [],
+    }));
+
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(req);
+      if (capturedRequests.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { functionCall: { id: "pl-busan-1", name: "lookup_place", args: { query: "돼지국밥 본점 부산" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      if (capturedRequests.length === 2) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                finishReason: "MAX_TOKENS",
+                content: { parts: [{ thought: true, text: "생각만 함" }] },
+              },
+            ],
+          },
+        ]);
+      }
+      if (capturedRequests.length === 3) {
+        return fakeStream([{ candidates: [{ finishReason: "STOP", content: { parts: [] } }] }]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: { parts: [{ text: "돼지국밥 본점을 추천합니다." }] },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: domesticTrip,
+      turns: [{ role: "user", content: "부산 국밥집 추천해줘" }],
+      emit: () => {},
+      providers: { streamClient: { models: { generateContentStream } }, lookupPlace },
+    });
+
+    expect(result.places).toHaveLength(1);
+    expect(result.places[0].naverMapUrl).toBe(
+      `https://map.naver.com/p/search/${encodeURIComponent("돼지국밥 본점 부산광역시 수영구")}`,
+    );
+
+    const toolResponseText = JSON.stringify(capturedRequests[1].contents);
+    expect(toolResponseText).toContain("naverMapUrl");
+
+    const primarySynthText = JSON.stringify(capturedRequests[2].contents);
+    expect(primarySynthText).toContain("[Google Maps]");
+    expect(primarySynthText).toContain("[네이버 지도]");
+
+    const lightweightPromptText = capturedRequests[3].contents[0].parts[0].text;
+    expect(lightweightPromptText).toContain(
+      `[네이버 지도](https://map.naver.com/p/search/${encodeURIComponent("돼지국밥 본점 부산광역시 수영구")})`,
+    );
   });
 });

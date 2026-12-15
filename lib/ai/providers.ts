@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { buildNaverMapQuery, isDomesticKoreaPlace, naverMapSearchUrl } from "../maps";
 import type { PlaceCard, SourceRef } from "../types";
 
 export type StreamClient = {
@@ -233,6 +234,9 @@ export async function lookupPlace(
     googleMapsUri: first.googleMapsUri,
     businessStatus: first.businessStatus,
   };
+  if (isDomesticKoreaPlace(place, { region: args.region })) {
+    place.naverMapUrl = naverMapSearchUrl(buildNaverMapQuery(place.name, place.address));
+  }
 
   const sources: SourceRef[] = place.googleMapsUri
     ? [{ provider: "places", title: place.name, url: place.googleMapsUri, snippet: place.address }]
