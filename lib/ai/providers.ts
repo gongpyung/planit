@@ -17,11 +17,14 @@ export type NaverSearchResult = {
 export type PlaceLookupArgs = { query: string; region?: string };
 export type PlaceLookupResult = { ok: boolean; note?: string; place?: PlaceCard; sources: SourceRef[] };
 
+export const TOOL_TIMEOUT_MS = 8_000;
+export type ToolCallOptions = { signal?: AbortSignal };
+
 export type AgentProviders = {
   streamClient: StreamClient;
   model?: string;
-  searchNaver?: (args: NaverSearchArgs) => Promise<NaverSearchResult>;
-  lookupPlace?: (args: PlaceLookupArgs) => Promise<PlaceLookupResult>;
+  searchNaver?: (args: NaverSearchArgs, options?: ToolCallOptions) => Promise<NaverSearchResult>;
+  lookupPlace?: (args: PlaceLookupArgs, options?: ToolCallOptions) => Promise<PlaceLookupResult>;
 };
 
 type ProviderEnv = Record<string, string | undefined>;
@@ -43,19 +46,56 @@ const NAVER_ENDPOINTS = {
   web: "https://naverapihub.apigw.ntruss.com/search/v1/webkr",
 } as const;
 
+export function createCombinedTimeoutSignal(
+  timeoutMs: number,
+  external?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void } {
+  const timeoutSignal = AbortSignal.timeout(Math.max(1, timeoutMs));
+  if (!external) {
+    return { signal: timeoutSignal, cleanup: () => {} };
+  }
+  if (typeof AbortSignal.any === "function") {
+    return { signal: AbortSignal.any([timeoutSignal, external]), cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const onTimeout = () => controller.abort(timeoutSignal.reason);
+  const onExternal = () => controller.abort(external.reason);
+  if (external.aborted) {
+    controller.abort(external.reason);
+  } else if (timeoutSignal.aborted) {
+    controller.abort(timeoutSignal.reason);
+  } else {
+    timeoutSignal.addEventListener("abort", onTimeout, { once: true });
+    external.addEventListener("abort", onExternal, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      timeoutSignal.removeEventListener("abort", onTimeout);
+      external.removeEventListener("abort", onExternal);
+    },
+  };
+}
+
 async function fetchJson<T>(
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit,
   label: string,
+  externalSignal?: AbortSignal,
 ): Promise<{ ok: true; data: T } | { ok: false; note: string }> {
+  const combined = createCombinedTimeoutSignal(TOOL_TIMEOUT_MS, externalSignal);
   try {
-    const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(8000) });
+    const res = await fetchImpl(url, { ...init, signal: combined.signal });
     if (!res.ok) return { ok: false, note: `${label} 오류 (${res.status})` };
     return { ok: true, data: (await res.json()) as T };
   } catch (err) {
-    const reason = err instanceof Error && err.name === "TimeoutError" ? "시간 초과" : "요청 실패";
+    const isTimeout =
+      err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    const reason = isTimeout ? "시간 초과" : "요청 실패";
     return { ok: false, note: `${label} ${reason}` };
+  } finally {
+    combined.cleanup();
   }
 }
 
@@ -73,6 +113,7 @@ export async function searchNaver(
   args: NaverSearchArgs,
   fetchImpl: typeof fetch = fetch,
   credentials = naverCredentials(process.env),
+  options?: ToolCallOptions,
 ): Promise<NaverSearchResult> {
   if (!credentials) return unavailableNaverSearch();
 
@@ -95,6 +136,7 @@ export async function searchNaver(
       },
     },
     "네이버 검색",
+    options?.signal,
   );
   if (!result.ok) {
     return { ok: false, note: result.note, items: [], sources: [] };
@@ -134,6 +176,7 @@ export async function lookupPlace(
   args: PlaceLookupArgs,
   fetchImpl: typeof fetch = fetch,
   apiKey = process.env.GOOGLE_PLACES_API_KEY?.trim(),
+  options?: ToolCallOptions,
 ): Promise<PlaceLookupResult> {
   if (!apiKey) return unavailablePlaceLookup();
 
@@ -167,6 +210,7 @@ export async function lookupPlace(
       }),
     },
     "Places 조회",
+    options?.signal,
   );
   if (!result.ok) {
     return { ok: false, note: result.note, sources: [] };
@@ -210,11 +254,11 @@ export function createDefaultProviders(params: {
   };
   const naver = naverCredentials(env);
   if (naver) {
-    providers.searchNaver = (args) => searchNaver(args, params.fetchImpl, naver);
+    providers.searchNaver = (args, options) => searchNaver(args, params.fetchImpl, naver, options);
   }
   const placesKey = env.GOOGLE_PLACES_API_KEY?.trim();
   if (placesKey) {
-    providers.lookupPlace = (args) => lookupPlace(args, params.fetchImpl, placesKey);
+    providers.lookupPlace = (args, options) => lookupPlace(args, params.fetchImpl, placesKey, options);
   }
   return providers;
 }

@@ -1022,4 +1022,59 @@ describe("Gemini agent loop", () => {
     expect(emitted.some((e) => e.event === "proposal")).toBe(false);
     expect(result.content).toContain("지난 여행은 편집할 수 없어");
   });
+
+  it("passes an AbortSignal bounded by the remaining synthesis-preserving budget to external tools", async () => {
+    const receivedSignals: Array<AbortSignal | undefined> = [];
+    const searchNaver = vi.fn(async (_args: any, options?: { signal?: AbortSignal }) => {
+      receivedSignals.push(options?.signal);
+      return {
+        ok: true,
+        items: [{ title: "후기", snippet: "내용", url: "https://blog.naver.com/sig/1" }],
+        sources: [{ provider: "naver" as const, title: "후기", url: "https://blog.naver.com/sig/1" }],
+      };
+    });
+    const lookupPlace = vi.fn(async (_args: any, options?: { signal?: AbortSignal }) => {
+      receivedSignals.push(options?.signal);
+      return {
+        ok: true,
+        place: { placeId: "plc-sig", name: "테스트 식당" },
+        sources: [],
+      };
+    });
+
+    const generateContentStream = vi
+      .fn()
+      .mockResolvedValueOnce(
+        fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { functionCall: { id: "nv-sig", name: "search_naver", args: { query: "삿포로" } } },
+                    { functionCall: { id: "pl-sig", name: "lookup_place", args: { query: "Sapporo" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        fakeStream([{ candidates: [{ content: { parts: [{ text: "확인했습니다." }] } }] }]),
+      );
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "맛집 찾아줘" }],
+      emit: () => {},
+      providers: { streamClient: { models: { generateContentStream } }, searchNaver, lookupPlace },
+    });
+
+    expect(result.content).toBe("확인했습니다.");
+    expect(receivedSignals).toHaveLength(2);
+    expect(receivedSignals[0]).toBeInstanceOf(AbortSignal);
+    expect(receivedSignals[1]).toBe(receivedSignals[0]);
+  });
 });

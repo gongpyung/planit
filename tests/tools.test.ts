@@ -388,4 +388,47 @@ describe("AI research tools", () => {
     const placesBadJson = await lookupPlace({ query: "Otaru" }, badJsonFetch as any);
     expect(placesBadJson).toMatchObject({ ok: false, sources: [] });
   });
+
+  it("aborts Naver and Places requests when an external AbortSignal fires", async () => {
+    process.env.NAVER_CLIENT_ID = "id";
+    process.env.NAVER_CLIENT_SECRET = "sec";
+    process.env.GOOGLE_PLACES_API_KEY = "places-key";
+
+    const controller = new AbortController();
+    const abortAwareFetch = vi.fn((_url: string, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const sig = init?.signal;
+        if (sig?.aborted) {
+          reject(sig.reason ?? new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        sig?.addEventListener(
+          "abort",
+          () => reject(sig.reason ?? new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    });
+
+    const naverPromise = searchNaver(
+      { query: "삿포로" },
+      abortAwareFetch as unknown as typeof fetch,
+      undefined,
+      { signal: controller.signal },
+    );
+    const placesPromise = lookupPlace(
+      { query: "Sapporo" },
+      abortAwareFetch as unknown as typeof fetch,
+      undefined,
+      { signal: controller.signal },
+    );
+
+    controller.abort(new DOMException("Budget reached", "TimeoutError"));
+
+    const [naverRes, placesRes] = await Promise.all([naverPromise, placesPromise]);
+    expect(naverRes.ok).toBe(false);
+    expect(naverRes.note).toBe("네이버 검색 시간 초과");
+    expect(placesRes.ok).toBe(false);
+    expect(placesRes.note).toBe("Places 조회 시간 초과");
+  });
 });

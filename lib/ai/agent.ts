@@ -14,7 +14,9 @@ import type {
 import { buildSystemPrompt } from "./prompt";
 import { resolveAssistantFallbackContent, type AgentEmitter } from "./protocol";
 import {
+  createCombinedTimeoutSignal,
   createDefaultProviders,
+  TOOL_TIMEOUT_MS,
   unavailableNaverSearch,
   unavailablePlaceLookup,
   type AgentProviders,
@@ -41,8 +43,8 @@ const MAX_STEPS = 5;
 const DEFAULT_MODEL = "gemini-4-hydrogen";
 const OVERLOAD_RETRY_DELAYS_MS = [500, 1500];
 const DEFAULT_TIMEOUT_MS = 52_000;
-const DEFAULT_RESEARCH_BUDGET_MS = 35_000;
-const MIN_SYNTHESIS_MS = 10_000;
+const DEFAULT_RESEARCH_BUDGET_MS = 32_000;
+const MIN_SYNTHESIS_MS = 14_000;
 const MAX_NAVER_CALLS = 4;
 const MAX_PLACE_LOOKUPS = 5;
 const MAX_PLACES = 5;
@@ -144,37 +146,6 @@ function extractSearchQueries(args: Record<string, unknown> | undefined): string
   return out;
 }
 
-function createStepSignal(
-  timeoutMs: number,
-  external?: AbortSignal,
-): { signal: AbortSignal; cleanup: () => void } {
-  const timeoutSignal = AbortSignal.timeout(Math.max(1, timeoutMs));
-  if (!external) {
-    return { signal: timeoutSignal, cleanup: () => {} };
-  }
-  if (typeof AbortSignal.any === "function") {
-    return { signal: AbortSignal.any([timeoutSignal, external]), cleanup: () => {} };
-  }
-  const controller = new AbortController();
-  const onTimeout = () => controller.abort(timeoutSignal.reason);
-  const onExternal = () => controller.abort(external.reason);
-  if (external.aborted) {
-    controller.abort(external.reason);
-  } else if (timeoutSignal.aborted) {
-    controller.abort(timeoutSignal.reason);
-  } else {
-    timeoutSignal.addEventListener("abort", onTimeout, { once: true });
-    external.addEventListener("abort", onExternal, { once: true });
-  }
-  return {
-    signal: controller.signal,
-    cleanup: () => {
-      timeoutSignal.removeEventListener("abort", onTimeout);
-      external.removeEventListener("abort", onExternal);
-    },
-  };
-}
-
 export async function runAgentTurn(params: TurnInput & {
   apiKey: string;
   model?: string;
@@ -232,6 +203,7 @@ export async function runAgentTurn(params: TurnInput & {
   const now = Date.now();
   const totalDeadline = now + totalTimeoutMs;
   const researchDeadline = now + resolvedResearchBudgetMs;
+  const toolReserveMs = Math.min(MIN_SYNTHESIS_MS, Math.max(0, totalTimeoutMs - resolvedResearchBudgetMs));
 
   let analyzeStep: AgentStep | null = null;
   const googleStepsById = new Map<string, AgentStep>();
@@ -283,7 +255,7 @@ export async function runAgentTurn(params: TurnInput & {
   async function consumeModelStream(withTools: boolean, timeoutMs: number) {
     const modelParts: any[] = [];
     const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
-    const stepSignal = createStepSignal(timeoutMs, params.signal);
+    const stepSignal = createCombinedTimeoutSignal(timeoutMs, params.signal);
     let lastStepGoogle: AgentStep | null = null;
     let emittedSourcesInStep = false;
 
@@ -467,7 +439,7 @@ export async function runAgentTurn(params: TurnInput & {
 
     contents.push({ role: "model", parts: modelParts });
     const orderedResponses: Array<any | null> = new Array(functionCalls.length).fill(null);
-    const asyncTasks: Array<{ idx: number; run: () => Promise<any> }> = [];
+    const asyncTasks: Array<{ idx: number; run: (signal: AbortSignal) => Promise<any> }> = [];
     const hasProposalCall = !readOnly && functionCalls.some((call) => call.name === "propose_itinerary_patch");
 
     for (let idx = 0; idx < functionCalls.length; idx += 1) {
@@ -504,12 +476,12 @@ export async function runAgentTurn(params: TurnInput & {
 
         asyncTasks.push({
           idx,
-          run: async () => {
+          run: async (signal) => {
             const res = await providers.searchNaver?.({
               query,
               target: call.args.target as NaverSearchArgs["target"],
               limit: typeof call.args.limit === "number" ? call.args.limit : undefined,
-            }) ?? unavailableNaverSearch();
+            }, { signal }) ?? unavailableNaverSearch();
             if (!params.signal?.aborted) {
               step.status = res.ok ? "done" : "skipped";
               step.detail = res.ok ? `${res.items.length}건 확인` : res.note;
@@ -543,11 +515,11 @@ export async function runAgentTurn(params: TurnInput & {
 
         asyncTasks.push({
           idx,
-          run: async () => {
+          run: async (signal) => {
             const res = await providers.lookupPlace?.({
               query,
               region: typeof call.args.region === "string" ? call.args.region : undefined,
-            }) ?? unavailablePlaceLookup();
+            }, { signal }) ?? unavailablePlaceLookup();
             if (!params.signal?.aborted) {
               step.status = res.ok ? "done" : "skipped";
               step.detail = res.place ? res.place.name : res.note;
@@ -594,11 +566,20 @@ export async function runAgentTurn(params: TurnInput & {
     }
 
     if (asyncTasks.length > 0 && !params.signal?.aborted) {
-      await Promise.all(
-        asyncTasks.map(async ({ idx, run }) => {
-          orderedResponses[idx] = await run();
-        }),
+      const toolBudgetMs = Math.min(
+        TOOL_TIMEOUT_MS,
+        Math.max(1, totalDeadline - toolReserveMs - Date.now()),
       );
+      const toolSignal = createCombinedTimeoutSignal(toolBudgetMs, params.signal);
+      try {
+        await Promise.all(
+          asyncTasks.map(async ({ idx, run }) => {
+            orderedResponses[idx] = await run(toolSignal.signal);
+          }),
+        );
+      } finally {
+        toolSignal.cleanup();
+      }
     }
 
     const responseParts = orderedResponses.filter(Boolean);
