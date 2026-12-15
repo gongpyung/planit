@@ -77,6 +77,8 @@
 .map-day-pills {
   display: flex;
   gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   padding: 4px 2px;
@@ -296,4 +298,29 @@ body[data-chat-resizing="true"] .route-map__canvas {
   .modal-panel.modal-panel--map {
     width: min(960px, calc(100vw - var(--space-4) * 2));
   }
+}
+
+.modal-panel.modal-panel--map .modal-body {
+  padding: 0;
+}
+
+@media (max-width: 720px) {
+  .modal-panel.modal-panel--map .modal-body {
+    padding: 0 0 env(safe-area-inset-bottom);
+  }
+}
+
+.route-modal {
+  display: grid;
+}
+
+.route-modal__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }

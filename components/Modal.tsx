@@ -32,6 +32,7 @@ export type ModalProps = {
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg";
+  className?: string;
 };
 
 /** Accessible dialog modal backed by radix-ui Dialog with coarse-pointer autofocus guard. */
@@ -42,6 +43,7 @@ export function Modal({
   children,
   footer,
   size = "md",
+  className,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const handleCloseAutoFocus = useRestoreFocus(open);
@@ -73,7 +75,7 @@ export function Modal({
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content
           ref={panelRef}
-          className={`modal-panel${sizeClass}`}
+          className={`modal-panel${sizeClass}${className ? ` ${className}` : ""}`}
           aria-describedby={undefined}
           onOpenAutoFocus={handleOpenAutoFocus}
           onCloseAutoFocus={handleCloseAutoFocus}
