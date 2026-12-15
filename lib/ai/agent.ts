@@ -45,6 +45,9 @@ const OVERLOAD_RETRY_DELAYS_MS = [500, 1500];
 const DEFAULT_TIMEOUT_MS = 52_000;
 const DEFAULT_RESEARCH_BUDGET_MS = 32_000;
 const MIN_SYNTHESIS_MS = 14_000;
+const MIN_SYNTHESIS_ATTEMPT_MS = 2_000;
+const MIN_SYNTHESIS_RETRY_MS = 4_000;
+const SYNTHESIS_TIMEOUT_WARNING = "답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.";
 const MAX_NAVER_CALLS = 4;
 const MAX_PLACE_LOOKUPS = 5;
 const MAX_PLACES = 5;
@@ -152,6 +155,62 @@ function extractSearchQueries(args: Record<string, unknown> | undefined): string
   return out;
 }
 
+function buildLightweightSynthesisRequest(input: {
+  userQuestion: string;
+  tripTitle: string;
+  destination: string;
+  places: PlaceCard[];
+  sources: SourceRef[];
+  aiConstraints?: string[];
+}) {
+  const constraints = (input.aiConstraints ?? [])
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const systemLines = [
+    "You are Planit's travel research assistant. Reply concisely and accurately in Korean Markdown.",
+    "Use only the verified places and search snippets provided in the user message. Omit any detail that is not provided.",
+    "If the user asked to edit the itinerary, briefly explain which options are ready and ask which choice to apply next.",
+    ...constraints.map((c, idx) => `Constraint ${idx + 1}: ${c}`),
+  ];
+
+  const sections: string[] = [
+    `여행: ${input.tripTitle} (${input.destination})`,
+    `사용자 요청:\n${input.userQuestion}`,
+  ];
+
+  if (input.places.length > 0) {
+    const placeLines = input.places.map((p) => {
+      const meta = [
+        p.rating !== undefined ? `평점 ${p.rating}${p.userRatingCount ? ` (${p.userRatingCount}건)` : ""}` : "",
+        p.address ? `주소: ${p.address}` : "",
+        p.hours?.length ? `영업시간: ${p.hours.slice(0, 2).join(" / ")}` : "",
+        p.businessStatus && p.businessStatus !== "OPERATIONAL" ? `상태: ${p.businessStatus}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `- ${p.name}${meta ? ` — ${meta}` : ""}`;
+    });
+    sections.push(`검증된 장소:\n${placeLines.join("\n")}`);
+  }
+
+  if (input.sources.length > 0) {
+    const sourceLines = input.sources.slice(0, MAX_SOURCES).map((s) => {
+      const snippet = s.snippet ? ` — ${s.snippet.slice(0, 140)}` : "";
+      return `- [${s.provider}] ${s.title}${snippet}`;
+    });
+    sections.push(`수집된 출처 요약:\n${sourceLines.join("\n")}`);
+  }
+
+  sections.push(
+    "위 검증 정보만 바탕으로 사용자 요청에 대한 명확하고 간결한 한국어 마크다운 답변을 작성해 주세요.",
+  );
+
+  return {
+    systemInstruction: systemLines.join("\n"),
+    contents: [{ role: "user", parts: [{ text: sections.join("\n\n") }] }],
+  };
+}
+
 export async function runAgentTurn(params: TurnInput & {
   apiKey: string;
   model?: string;
@@ -193,7 +252,10 @@ export async function runAgentTurn(params: TurnInput & {
   const turns = "turns" in params
     ? params.turns
     : [...params.history.map(formatHistoryTurn), { role: "user" as const, content: params.userMessage }];
-  const contents: any[] = normalizeTurns(turns).map((t) => ({
+  const normalizedTurns = normalizeTurns(turns);
+  const latestUserQuestion =
+    [...normalizedTurns].reverse().find((t) => t.role === "user")?.content ?? "";
+  const contents: any[] = normalizedTurns.map((t) => ({
     role: t.role === "assistant" ? "model" : "user",
     parts: [{ text: t.content }],
   }));
@@ -650,7 +712,9 @@ export async function runAgentTurn(params: TurnInput & {
 
   if (needsSynthesis && !params.signal?.aborted && !clarification && !fullText.trim()) {
     const synthBudgetMs = Math.max(0, totalDeadline - Date.now());
-    if (synthBudgetMs >= 2_000) {
+    if (synthBudgetMs < MIN_SYNTHESIS_ATTEMPT_MS) {
+      pushUniqueWarning(SYNTHESIS_TIMEOUT_WARNING);
+    } else {
       const lastTurn = contents[contents.length - 1];
       if (lastTurn?.role === "user" && Array.isArray(lastTurn.parts)) {
         lastTurn.parts.push({ text: SYNTHESIS_PROMPT_TEXT });
@@ -658,14 +722,41 @@ export async function runAgentTurn(params: TurnInput & {
         contents.push({ role: "user", parts: [{ text: SYNTHESIS_PROMPT_TEXT }] });
       }
 
+      let primaryTimedOut = false;
       try {
         await consumeModelStream(false, synthBudgetMs);
       } catch (err) {
         if (!params.signal?.aborted) {
           if (isTimeoutOrAbortError(err)) {
-            pushUniqueWarning("답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.");
+            primaryTimedOut = true;
+            pushUniqueWarning(SYNTHESIS_TIMEOUT_WARNING);
           } else {
             throw err;
+          }
+        }
+      }
+
+      if (!primaryTimedOut && !params.signal?.aborted && !fullText.trim()) {
+        const retryBudgetMs = Math.max(0, totalDeadline - Date.now());
+        if (retryBudgetMs >= MIN_SYNTHESIS_RETRY_MS) {
+          const lightweight = buildLightweightSynthesisRequest({
+            userQuestion: latestUserQuestion,
+            tripTitle: params.trip.title,
+            destination: params.trip.destination,
+            places,
+            sources,
+            aiConstraints: params.trip.aiConstraints,
+          });
+          try {
+            await consumeModelStream(false, retryBudgetMs, lightweight);
+          } catch (err) {
+            if (!params.signal?.aborted) {
+              if (isTimeoutOrAbortError(err)) {
+                pushUniqueWarning(SYNTHESIS_TIMEOUT_WARNING);
+              } else {
+                throw err;
+              }
+            }
           }
         }
       }

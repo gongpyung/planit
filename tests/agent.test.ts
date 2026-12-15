@@ -151,7 +151,12 @@ describe("Gemini agent loop", () => {
     const result = await turn;
     expect(delay).toHaveBeenCalledTimes(1);
     expect(generateContentStream).toHaveBeenCalledTimes(1);
-    if (reason === "timeout") expect(result.warnings).toHaveLength(1);
+    if (reason === "timeout") {
+      expect(result.warnings).toEqual([
+        "조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.",
+        "답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.",
+      ]);
+    }
   });
 
   it("formats stored clarification context and options for the model", () => {
@@ -1130,5 +1135,120 @@ describe("Gemini agent loop", () => {
     const synthTextPart = lastTurnParts.find((p: any) => typeof p.text === "string");
     expect(synthTextPart?.text).toContain("Tools are now disabled");
     expect(synthTextPart?.text).toContain("propose_itinerary_patch");
+  });
+
+  it("retries once with a clean 1-shot synthesis prompt when primary synthesis returns empty text (e.g. MAX_TOKENS)", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const tripWithConstraint: Trip = {
+      ...sampleTrip,
+      aiConstraints: ["Pregnancy safety: exclude raw fish and sushi."],
+    };
+    const lookupPlace = vi.fn(async () => ({
+      ok: true,
+      place: {
+        placeId: "plc-1",
+        name: "효우세츠노몬(빙설의문)",
+        address: "삿포로 스스키노",
+        rating: 4.3,
+        userRatingCount: 820,
+        hours: ["월요일: 11:30~22:00"],
+      },
+      sources: [],
+    }));
+
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(req);
+      if (capturedRequests.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { functionCall: { id: "pl-1", name: "lookup_place", args: { query: "Hyousetsu no Mon" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      if (capturedRequests.length === 2) {
+        throw new DOMException("Research budget hit", "TimeoutError");
+      }
+      if (capturedRequests.length === 3) {
+        // Primary synthesis exhausts tokens on thoughts only -> empty text, no exception.
+        return fakeStream([
+          {
+            candidates: [
+              {
+                finishReason: "MAX_TOKENS",
+                content: { parts: [{ thought: true, text: "내부 사고만 생성됨" }] },
+              },
+            ],
+          },
+        ]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: { parts: [{ text: "임산부도 안심하고 먹을 수 있는 빙설의문을 추천합니다." }] },
+            },
+          ],
+        },
+      ]);
+    });
+
+    try {
+      const result = await runAgentTurn({
+        apiKey: "test-key",
+        trip: tripWithConstraint,
+        turns: [{ role: "user", content: "임산부 먹을 만한 해산물 맛집 추천해줘" }],
+        emit: () => {},
+        providers: { streamClient: { models: { generateContentStream } }, lookupPlace },
+        timeoutMs: 25_000,
+        researchBudgetMs: 5_000,
+      });
+
+      expect(generateContentStream).toHaveBeenCalledTimes(4);
+      expect(result.content).toBe("임산부도 안심하고 먹을 수 있는 빙설의문을 추천합니다.");
+      const retryReq = capturedRequests[3];
+      expect(retryReq.config.tools).toBeUndefined();
+      expect(retryReq.config.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+      expect(retryReq.contents).toHaveLength(1);
+      expect(retryReq.contents[0].role).toBe("user");
+      expect(retryReq.contents[0].parts[0].text).toContain("효우세츠노몬(빙설의문)");
+      expect(retryReq.config.systemInstruction).toContain("Pregnancy safety: exclude raw fish");
+      expect(retryReq.config.systemInstruction).not.toContain("propose_itinerary_patch");
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[agent] empty synthesis response",
+        expect.objectContaining({ finishReason: "MAX_TOKENS", thoughtChunkCount: 1 }),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("adds a synthesis timeout warning when remaining budget is below 2000ms and skips synthesis", async () => {
+    const generateContentStream = vi.fn(async () => {
+      throw new DOMException("Research budget hit", "TimeoutError");
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "맛집 찾아줘" }],
+      emit: () => {},
+      client: { models: { generateContentStream } },
+      timeoutMs: 1_500,
+      researchBudgetMs: 1_500,
+    });
+
+    expect(generateContentStream).toHaveBeenCalledTimes(1);
+    expect(result.warnings).toContain("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
+    expect(result.warnings).toContain("답변 생성 시간이 부족해 요약 내용으로 마무리했습니다.");
   });
 });
