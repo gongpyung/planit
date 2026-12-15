@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { ApiError } from "@google/genai";
+import { ApiError, ThinkingLevel } from "@google/genai";
 import { newId } from "../ids";
 import { normalizeOps } from "../ops";
 import type {
@@ -49,6 +49,12 @@ const MAX_NAVER_CALLS = 4;
 const MAX_PLACE_LOOKUPS = 5;
 const MAX_PLACES = 5;
 const MAX_SOURCES = 12;
+
+const SYNTHESIS_PROMPT_TEXT = [
+  "Tools are now disabled for this turn. Do NOT attempt to call any tools (including search_naver, lookup_place, ask_user_clarification, or propose_itinerary_patch).",
+  "Write a concise, clear final response in Korean Markdown using only the verified information already collected above.",
+  "If the user requested an itinerary edit, summarize the recommended options and briefly ask what they would like to apply next.",
+].join("\n");
 
 export function formatHistoryTurn(m: ChatMessage): Turn {
   if (m.role !== "assistant" || !m.clarification) {
@@ -218,22 +224,36 @@ export async function runAgentTurn(params: TurnInput & {
     params.emit("step", { ...step });
   };
 
-  async function* streamModel(withTools: boolean, signal: AbortSignal) {
+  async function* streamModel(options: {
+    withTools: boolean;
+    requestContents: any[];
+    requestSystemInstruction: string;
+    signal: AbortSignal;
+  }) {
+    const { withTools, requestContents, requestSystemInstruction, signal } = options;
     const config = {
-      systemInstruction,
-      ...(withTools && {
-        tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
-        toolConfig: { includeServerSideToolInvocations: true },
-      }),
+      systemInstruction: requestSystemInstruction,
+      ...(withTools
+        ? {
+            tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
+            toolConfig: { includeServerSideToolInvocations: true },
+          }
+        : {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          }),
       temperature: 0.4,
-      maxOutputTokens: withTools ? 8192 : 4096,
+      maxOutputTokens: 8192,
       abortSignal: signal,
     };
     for (let retries = 0; ; retries += 1) {
       signal.throwIfAborted();
       let receivedChunk = false;
       try {
-        const stream = await providers.streamClient.models.generateContentStream({ model, contents, config });
+        const stream = await providers.streamClient.models.generateContentStream({
+          model,
+          contents: requestContents,
+          config,
+        });
         for await (const chunk of stream) {
           receivedChunk = true;
           yield chunk;
@@ -242,8 +262,11 @@ export async function runAgentTurn(params: TurnInput & {
       } catch (error) {
         const delayMs = OVERLOAD_RETRY_DELAYS_MS[retries];
         if (
-          delayMs === undefined || receivedChunk || signal.aborted ||
-          !(error instanceof ApiError) || error.status !== 503
+          delayMs === undefined ||
+          receivedChunk ||
+          signal.aborted ||
+          !(error instanceof ApiError) ||
+          error.status !== 503
         ) {
           throw error;
         }
@@ -252,17 +275,32 @@ export async function runAgentTurn(params: TurnInput & {
     }
   }
 
-  async function consumeModelStream(withTools: boolean, timeoutMs: number) {
+  async function consumeModelStream(
+    withTools: boolean,
+    timeoutMs: number,
+    overrides?: { contents?: any[]; systemInstruction?: string },
+  ) {
     const modelParts: any[] = [];
     const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
     const stepSignal = createCombinedTimeoutSignal(timeoutMs, params.signal);
     let lastStepGoogle: AgentStep | null = null;
     let emittedSourcesInStep = false;
+    let finishReason: string | undefined;
+    let thoughtChunkCount = 0;
+    let textCharsAdded = 0;
 
     try {
-      for await (const chunk of streamModel(withTools, stepSignal.signal)) {
+      for await (const chunk of streamModel({
+        withTools,
+        requestContents: overrides?.contents ?? contents,
+        requestSystemInstruction: overrides?.systemInstruction ?? systemInstruction,
+        signal: stepSignal.signal,
+      })) {
         if (params.signal?.aborted) break;
         const candidate = chunk?.candidates?.[0];
+        if (typeof candidate?.finishReason === "string") {
+          finishReason = candidate.finishReason;
+        }
         const gMeta = withTools ? candidate?.groundingMetadata : undefined;
         const gChunks = gMeta?.groundingChunks;
         let groundingUriCount = 0;
@@ -288,6 +326,7 @@ export async function runAgentTurn(params: TurnInput & {
         const parts = candidate?.content?.parts ?? [];
         for (const part of parts) {
           if (withTools) modelParts.push(part);
+          if (part?.thought) thoughtChunkCount += 1;
 
           const toolCall = withTools && part?.toolCall;
           if (toolCall && (!toolCall.toolType || toolCall.toolType === "GOOGLE_SEARCH_WEB")) {
@@ -320,6 +359,7 @@ export async function runAgentTurn(params: TurnInput & {
               finishStep(analyzeStep, "질문 분석 완료");
               finishStep(lastStepGoogle);
             }
+            textCharsAdded += part.text.length;
             fullText += part.text;
             params.emit("delta", { text: part.text });
           }
@@ -382,7 +422,17 @@ export async function runAgentTurn(params: TurnInput & {
         params.emit("sources", { sources: [...sources] });
       }
     }
-    return { modelParts, functionCalls };
+    if (!withTools && textCharsAdded === 0 && !params.signal?.aborted) {
+      console.warn("[agent] empty synthesis response", {
+        model,
+        finishReason,
+        thoughtChunkCount,
+        stepsCount: steps.length,
+        placesCount: places.length,
+        sourcesCount: sources.length,
+      });
+    }
+    return { modelParts, functionCalls, finishReason, thoughtChunkCount, textCharsAdded };
   }
 
   for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
@@ -601,12 +651,11 @@ export async function runAgentTurn(params: TurnInput & {
   if (needsSynthesis && !params.signal?.aborted && !clarification && !fullText.trim()) {
     const synthBudgetMs = Math.max(0, totalDeadline - Date.now());
     if (synthBudgetMs >= 2_000) {
-      const synthPromptText = "Write a concise, clear final response in Korean markdown based on the research results above.";
       const lastTurn = contents[contents.length - 1];
       if (lastTurn?.role === "user" && Array.isArray(lastTurn.parts)) {
-        lastTurn.parts.push({ text: synthPromptText });
+        lastTurn.parts.push({ text: SYNTHESIS_PROMPT_TEXT });
       } else {
-        contents.push({ role: "user", parts: [{ text: synthPromptText }] });
+        contents.push({ role: "user", parts: [{ text: SYNTHESIS_PROMPT_TEXT }] });
       }
 
       try {

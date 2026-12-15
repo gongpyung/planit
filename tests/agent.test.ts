@@ -1077,4 +1077,58 @@ describe("Gemini agent loop", () => {
     expect(receivedSignals[0]).toBeInstanceOf(AbortSignal);
     expect(receivedSignals[1]).toBe(receivedSignals[0]);
   });
+
+  it("configures tool-free synthesis with 8192 maxOutputTokens, LOW thinking, and explicit no-tool guidance", async () => {
+    const searchNaver = vi.fn(async () => ({
+      ok: true,
+      items: [{ title: "후기", snippet: "내용", url: "https://blog.naver.com/s/1" }],
+      sources: [{ provider: "naver" as const, title: "후기", url: "https://blog.naver.com/s/1" }],
+    }));
+
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(req);
+      if (capturedRequests.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { functionCall: { id: "fc-s1", name: "search_naver", args: { query: "삿포로" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      if (capturedRequests.length === 2) {
+        throw new DOMException("Research timed out", "TimeoutError");
+      }
+      return fakeStream([
+        { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "정리된 최종 답변입니다." }] } }] },
+      ]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "맛집 추천하고 일정 바꿔줘" }],
+      emit: () => {},
+      providers: { streamClient: { models: { generateContentStream } }, searchNaver },
+      timeoutMs: 20_000,
+      researchBudgetMs: 5_000,
+    });
+
+    expect(result.content).toBe("정리된 최종 답변입니다.");
+    const synthReq = capturedRequests[2];
+    expect(synthReq.config.tools).toBeUndefined();
+    expect(synthReq.config.maxOutputTokens).toBe(8192);
+    expect(synthReq.config.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    const lastTurnParts = synthReq.contents[synthReq.contents.length - 1].parts;
+    const synthTextPart = lastTurnParts.find((p: any) => typeof p.text === "string");
+    expect(synthTextPart?.text).toContain("Tools are now disabled");
+    expect(synthTextPart?.text).toContain("propose_itinerary_patch");
+  });
 });
