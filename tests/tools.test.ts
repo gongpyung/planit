@@ -116,6 +116,27 @@ describe("AI research tools", () => {
     ]);
   });
 
+  it("supports narrowing out proposal and clarification tools and omits empty functionDeclarations", () => {
+    const postProposalTools = buildGeminiTools({
+      naver: true,
+      places: true,
+      allowProposal: false,
+      allowClarification: false,
+    });
+    expect(postProposalTools).toHaveLength(2);
+    expect(postProposalTools[0]).toHaveProperty("googleSearch");
+    const postDecls = postProposalTools[1].functionDeclarations as Array<Record<string, unknown>>;
+    expect(postDecls.map((d) => d.name)).toEqual(["search_naver", "lookup_place"]);
+
+    const googleOnlyTools = buildGeminiTools({
+      naver: false,
+      places: false,
+      allowProposal: false,
+      allowClarification: false,
+    });
+    expect(googleOnlyTools).toEqual([{ googleSearch: {} }]);
+  });
+
   it("exposes flights, transports, tips, and checklist ops and schemas in propose_itinerary_patch", () => {
     const tools = buildGeminiTools();
     const decls = tools[1].functionDeclarations as Array<Record<string, any>>;
@@ -344,6 +365,8 @@ describe("AI research tools", () => {
     expect(promptEnabled).toContain("raw food");
     expect(promptEnabled).toContain("onsen");
     expect(promptEnabled).toContain("move_stop only reorders within the same dayId");
+    expect(promptEnabled).toContain("at most once per turn");
+    expect(promptEnabled).toContain("answering every question in the user's message");
 
     const promptNonSapporo = buildSystemPrompt(
       { ...sampleTrip, id: "trip-sydney", title: "시드니", destination: "Sydney" },

@@ -40,6 +40,7 @@ type Turn = Pick<ChatMessage, "role" | "content">;
 type TurnInput = { turns: Turn[] } | { history: ChatMessage[]; userMessage: string };
 
 const MAX_STEPS = 5;
+const MAX_POST_PROPOSAL_RESEARCH_STEPS = 1;
 const DEFAULT_MODEL = "gemini-4-hydrogen";
 const OVERLOAD_RETRY_DELAYS_MS = [500, 1500];
 const DEFAULT_TIMEOUT_MS = 52_000;
@@ -57,6 +58,12 @@ const SYNTHESIS_PROMPT_TEXT = [
   "Tools are now disabled for this turn. Do NOT attempt to call any tools (including search_naver, lookup_place, ask_user_clarification, or propose_itinerary_patch).",
   "Write a concise, clear final response in Korean Markdown using only the verified information already collected above.",
   "If the user requested an itinerary edit, summarize the recommended options and briefly ask what they would like to apply next.",
+].join("\n");
+
+const PROPOSAL_SYNTHESIS_PROMPT_TEXT = [
+  "Tools are now disabled for this turn. Do NOT attempt to call any tools (including search_naver, lookup_place, ask_user_clarification, or propose_itinerary_patch).",
+  "Write a concise, clear final response in Korean Markdown based on the research results and the pending itinerary change proposal above.",
+  "Answer every question in the user's request (such as reservations, wait times, or alternatives), summarize the key verified details for the proposal, and make clear the proposal awaits user approval (never say changes are already applied).",
 ].join("\n");
 
 export function formatHistoryTurn(m: ChatMessage): Turn {
@@ -336,7 +343,10 @@ export async function runAgentTurn(params: TurnInput & {
   const googleStepsById = new Map<string, AgentStep>();
   let naverCallsUsed = 0;
   let placeLookupsUsed = 0;
+  let postProposalResearchSteps = 0;
   let needsSynthesis = false;
+  let answeredAfterLastTool = false;
+  let emittedWarningCount = 0;
 
   const finishStep = (step: AgentStep | null, nextLabel?: string) => {
     if (!step || step.status !== "running") return;
@@ -356,7 +366,13 @@ export async function runAgentTurn(params: TurnInput & {
       systemInstruction: requestSystemInstruction,
       ...(withTools
         ? {
-            tools: buildGeminiTools({ readOnly, naver: hasNaver, places: hasPlaces }),
+            tools: buildGeminiTools({
+              readOnly,
+              naver: hasNaver,
+              places: hasPlaces,
+              allowProposal: !proposal,
+              allowClarification: !proposal,
+            }),
             toolConfig: { includeServerSideToolInvocations: true },
           }
         : {
@@ -409,6 +425,7 @@ export async function runAgentTurn(params: TurnInput & {
     let finishReason: string | undefined;
     let thoughtChunkCount = 0;
     let textCharsAdded = 0;
+    let stepText = "";
 
     try {
       for await (const chunk of streamModel({
@@ -481,6 +498,7 @@ export async function runAgentTurn(params: TurnInput & {
               finishStep(lastStepGoogle);
             }
             textCharsAdded += part.text.length;
+            stepText += part.text;
             fullText += part.text;
             params.emit("delta", { text: part.text });
           }
@@ -553,7 +571,7 @@ export async function runAgentTurn(params: TurnInput & {
         sourcesCount: sources.length,
       });
     }
-    return { modelParts, functionCalls, finishReason, thoughtChunkCount, textCharsAdded };
+    return { modelParts, functionCalls, finishReason, thoughtChunkCount, textCharsAdded, stepText };
   }
 
   for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
@@ -561,7 +579,7 @@ export async function runAgentTurn(params: TurnInput & {
     const remainingResearchMs = researchDeadline - Date.now();
     if (stepIdx > 0 && remainingResearchMs <= 0) {
       pushUniqueWarning("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
-      if (!fullText.trim()) {
+      if (!answeredAfterLastTool) {
         needsSynthesis = true;
       }
       break;
@@ -585,17 +603,18 @@ export async function runAgentTurn(params: TurnInput & {
       if (params.signal?.aborted) break;
       if (!isTimeoutOrAbortError(err)) throw err;
       pushUniqueWarning("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
-      if (!fullText.trim()) needsSynthesis = true;
+      if (!answeredAfterLastTool) needsSynthesis = true;
       break;
     }
     if (params.signal?.aborted) break;
-    const { modelParts, functionCalls } = response;
+    const { modelParts, functionCalls, stepText } = response;
     if (functionCalls.length === 0) {
-      if (
-        !fullText.trim() &&
+      if (stepText.trim()) {
+        answeredAfterLastTool = true;
+      } else if (
+        !answeredAfterLastTool &&
         !clarification &&
-        !proposal &&
-        (response.finishReason === "MAX_TOKENS" || places.length > 0 || sources.length > 0)
+        (response.finishReason === "MAX_TOKENS" || places.length > 0 || sources.length > 0 || Boolean(proposal))
       ) {
         console.warn("[agent] empty research response; falling back to synthesis", {
           model,
@@ -610,7 +629,9 @@ export async function runAgentTurn(params: TurnInput & {
       break;
     }
 
-    const clarificationCall = functionCalls.find((call) => call.name === "ask_user_clarification");
+    const clarificationCall = !proposal
+      ? functionCalls.find((call) => call.name === "ask_user_clarification")
+      : undefined;
     if (clarificationCall) {
       const { args } = clarificationCall;
       const options = Array.isArray(args.options)
@@ -626,21 +647,14 @@ export async function runAgentTurn(params: TurnInput & {
       break;
     }
 
+    const hadProposalBeforeStep = Boolean(proposal);
     contents.push({ role: "model", parts: modelParts });
     const orderedResponses: Array<any | null> = new Array(functionCalls.length).fill(null);
     const asyncTasks: Array<{ idx: number; run: (signal: AbortSignal) => Promise<any> }> = [];
-    const hasProposalCall = !readOnly && functionCalls.some((call) => call.name === "propose_itinerary_patch");
 
     for (let idx = 0; idx < functionCalls.length; idx += 1) {
       if (params.signal?.aborted) break;
       const call = functionCalls[idx];
-      if (hasProposalCall && (call.name === "search_naver" || call.name === "lookup_place")) {
-        orderedResponses[idx] = makeFunctionResponse(call, {
-          ok: false,
-          note: "일정 변경 제안을 위해 조사를 중단했습니다.",
-        });
-        continue;
-      }
       const stepId = newId("step");
 
       if (call.name === "search_naver") {
@@ -728,6 +742,15 @@ export async function runAgentTurn(params: TurnInput & {
           });
           continue;
         }
+        if (proposal) {
+          orderedResponses[idx] = makeFunctionResponse(call, {
+            ok: false,
+            error: "이 턴에 이미 일정 변경 제안을 생성했습니다. 추가 제안 없이 사용자 질문에 답변해 주세요.",
+            proposalId: proposal.id,
+            summary: proposal.summary,
+          });
+          continue;
+        }
         const { ops, dropped } = normalizeOps(call.args.ops, params.trip);
         warnings.push(...dropped);
         if (ops.length > 0) {
@@ -737,7 +760,8 @@ export async function runAgentTurn(params: TurnInput & {
             ops,
             status: "pending",
           };
-          params.emit("proposal", { messageId, proposal, warnings });
+          emittedWarningCount = warnings.length;
+          params.emit("proposal", { messageId, proposal, warnings: [...warnings] });
         } else if (dropped.length > 0) {
           warnings.push("적용 가능한 변경 항목이 없어 제안 카드를 만들지 않았습니다.");
         }
@@ -747,10 +771,17 @@ export async function runAgentTurn(params: TurnInput & {
           summary: proposal?.summary,
           opsCount: proposal?.ops.length ?? 0,
           dropped,
+          ...(proposal
+            ? {
+                note: "일정 변경 제안 카드가 생성되어 사용자 승인을 기다리고 있습니다. 남은 질문이 있으면 필요한 최소한의 조사만 마친 뒤 한국어 마크다운으로 최종 답변을 작성해 주세요. 이미 반영됐다고 말하지 마세요.",
+              }
+            : {}),
         });
-        if (!proposal && !fullText.trim()) {
-          needsSynthesis = true;
-        }
+      } else if (call.name === "ask_user_clarification") {
+        orderedResponses[idx] = makeFunctionResponse(call, {
+          ok: false,
+          error: "이미 일정 변경 제안을 생성했으므로 추가 확인 질문 없이 답변을 마무리해 주세요.",
+        });
       }
     }
 
@@ -776,27 +807,49 @@ export async function runAgentTurn(params: TurnInput & {
       contents.push({ role: "user", parts: responseParts });
     }
 
-    if (hasProposalCall || responseParts.length === 0 || params.signal?.aborted) break;
-    if (stepIdx === MAX_STEPS - 1 && !fullText.trim()) {
+    if (responseParts.length === 0 || params.signal?.aborted) break;
+
+    const proposalCreatedThisStep = !hadProposalBeforeStep && Boolean(proposal);
+    const hasResearchCalls = functionCalls.some(
+      (call) => call.name === "search_naver" || call.name === "lookup_place",
+    );
+
+    if (proposalCreatedThisStep && !hasResearchCalls && stepText.trim().length > 0) {
+      answeredAfterLastTool = true;
+      break;
+    }
+
+    answeredAfterLastTool = false;
+
+    if (hadProposalBeforeStep) {
+      postProposalResearchSteps += 1;
+      if (postProposalResearchSteps >= MAX_POST_PROPOSAL_RESEARCH_STEPS) {
+        needsSynthesis = true;
+        break;
+      }
+    }
+
+    if (stepIdx === MAX_STEPS - 1) {
       needsSynthesis = true;
     }
   }
 
-  if (proposal && !params.signal?.aborted && !fullText.trim()) {
-    fullText = "일정 변경을 제안했습니다. 아래 카드에서 내용을 확인한 뒤 적용할 수 있어요.";
-    params.emit("delta", { text: fullText });
-  }
-
-  if (needsSynthesis && !params.signal?.aborted && !clarification && !fullText.trim()) {
+  if (needsSynthesis && !params.signal?.aborted && !clarification && !answeredAfterLastTool) {
     const synthBudgetMs = Math.max(0, totalDeadline - Date.now());
     if (synthBudgetMs < MIN_SYNTHESIS_ATTEMPT_MS) {
       pushUniqueWarning(SYNTHESIS_TIMEOUT_WARNING);
     } else {
+      const synthPromptText = proposal ? PROPOSAL_SYNTHESIS_PROMPT_TEXT : SYNTHESIS_PROMPT_TEXT;
       const lastTurn = contents[contents.length - 1];
       if (lastTurn?.role === "user" && Array.isArray(lastTurn.parts)) {
-        lastTurn.parts.push({ text: SYNTHESIS_PROMPT_TEXT });
+        lastTurn.parts.push({ text: synthPromptText });
       } else {
-        contents.push({ role: "user", parts: [{ text: SYNTHESIS_PROMPT_TEXT }] });
+        contents.push({ role: "user", parts: [{ text: synthPromptText }] });
+      }
+
+      if (fullText.trim() && !fullText.endsWith("\n")) {
+        fullText += "\n\n";
+        params.emit("delta", { text: "\n\n" });
       }
 
       let primaryTimedOut = false;
@@ -849,6 +902,11 @@ export async function runAgentTurn(params: TurnInput & {
     }
   }
 
+  if (proposal && !params.signal?.aborted && !fullText.trim()) {
+    fullText = "일정 변경을 제안했습니다. 아래 카드에서 내용을 확인한 뒤 적용할 수 있어요.";
+    params.emit("delta", { text: fullText });
+  }
+
   for (const s of steps) {
     if (s.status === "running") {
       s.status = params.signal?.aborted ? "skipped" : "done";
@@ -861,8 +919,8 @@ export async function runAgentTurn(params: TurnInput & {
     }
   }
 
-  if (!params.signal?.aborted && warnings.length > 0 && !proposal) {
-    params.emit("warnings", { warnings: [...warnings] });
+  if (!params.signal?.aborted && warnings.length > emittedWarningCount) {
+    params.emit("warnings", { warnings: warnings.slice(emittedWarningCount) });
   }
 
   const content = resolveAssistantFallbackContent({
