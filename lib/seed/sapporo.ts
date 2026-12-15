@@ -37,6 +37,8 @@ export const sapporoTrip: Trip = {
     query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
     address: "北海道札幌市東区北6条東2丁目2-2 (060-0906)",
     note: "체크인 15:00 / 체크아웃 11:00 · 트윈룸(금연) 3박",
+    lat: 43.0695,
+    lng: 141.3586,
   },
   days: [
     {
@@ -55,6 +57,8 @@ export const sapporoTrip: Trip = {
           query: "인천국제공항 제2여객터미널 예약주차장",
           note: "집에서 자차 출발. 제2여객터미널 예약주차장까지 차로 약 40~50분 소요 (07:20~07:30 도착 목표)",
           tags: ["자차 40~50분", "07:20~07:30 도착 목표"],
+          lat: 37.4682,
+          lng: 126.4342,
         },
         {
           id: "sp-d1-s0b",
@@ -64,6 +68,8 @@ export const sapporoTrip: Trip = {
           query: "인천국제공항 제2여객터미널 예약주차장",
           note: "07:20~07:30 도착 목표. 주차 후 정류장에서 공항 02번 셔틀(무료·배차 6~30분) 탑승 → 제2터미널 1층 5번 게이트 앞 하차 (https://airport.kr/ap_ko/992/subview.do)",
           tags: ["02번 셔틀", "배차 6~30분"],
+          lat: 37.4682,
+          lng: 126.4342,
         },
         {
           id: "sp-d1-s1",
@@ -74,6 +80,8 @@ export const sapporoTrip: Trip = {
           note: "08:00 전후 3층 체크인 카운터 도착 목표. 체크인·수하물 위탁 후 출국장으로 이동",
           tags: ["KE 765", "10:05 출발"],
           booked: true,
+          lat: 37.4685,
+          lng: 126.4337,
         },
         {
           id: "sp-d1-s2",
@@ -84,6 +92,8 @@ export const sapporoTrip: Trip = {
           note: "10:05 인천 출발, 12:50 신치토세 도착 (약 2시간 45분)",
           tags: ["예약", "2시간 45분"],
           booked: true,
+          lat: 37.4602,
+          lng: 126.4407,
         },
         {
           id: "sp-d1-s3",
@@ -93,6 +103,8 @@ export const sapporoTrip: Trip = {
           query: "New Chitose Airport",
           note: "입국 수속 후 JR 쾌속 에어포트로 삿포로역까지 약 40분. 짐이 많으면 택시 약 60분",
           tags: ["JR 40분", "택시 60분"],
+          lat: 42.7752,
+          lng: 141.6923,
         },
         {
           id: "sp-d1-s4",
@@ -102,6 +114,8 @@ export const sapporoTrip: Trip = {
           query: "Sapporo Station",
           note: "호텔(북6조 동2)까지 도보 약 10분 또는 택시 5분. 체크인 전 짐 보관 가능",
           tags: ["도보 10분"],
+          lat: 43.0686,
+          lng: 141.3508,
         },
         {
           id: "sp-d1-s5",
@@ -112,6 +126,8 @@ export const sapporoTrip: Trip = {
           note: "체크인 15:00, 체크아웃 12/20 11:00. 트윈룸(금연) 3박",
           tags: ["숙소", "3박", "체크인 15:00"],
           booked: true,
+          lat: 43.0695,
+          lng: 141.3586,
         },
         {
           id: "sp-d1-s6",
@@ -121,6 +137,8 @@ export const sapporoTrip: Trip = {
           query: "Sapporo Clock Tower Odori Park",
           note: "호텔에서 도보 15분. 12월 일몰이 16시 전후라 그 전에 도착하면 사진이 좋다",
           tags: ["도보 15분", "제안"],
+          lat: 43.0626,
+          lng: 141.3535,
         },
         {
           id: "sp-d1-s7",
@@ -130,6 +148,8 @@ export const sapporoTrip: Trip = {
           query: "Susukino Sapporo restaurants",
           note: "징기스칸·라멘 중 현장 선택. 12월 주말은 예약 권장",
           tags: ["도보 20분", "제안"],
+          lat: 43.0554,
+          lng: 141.3534,
         },
         {
           id: "sp-d1-s8",
@@ -139,6 +159,8 @@ export const sapporoTrip: Trip = {
           query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
           note: "호텔 귀가. 3박 내내 같은 숙소라 체크아웃 전까지 짐은 풀지 않아도 된다",
           tags: ["숙소"],
+          lat: 43.0695,
+          lng: 141.3586,
         },
       ],
     },
@@ -158,6 +180,8 @@ export const sapporoTrip: Trip = {
           query: "Odori Park Sapporo TV Tower",
           note: "지하철 오도리역. 12월 화이트 일루미네이션 기간이면 밤에 다시 들러도 좋다",
           tags: ["지하철 5분", "제안"],
+          lat: 43.0611,
+          lng: 141.3564,
         },
         {
           id: "sp-d2-s4",
@@ -167,6 +191,8 @@ export const sapporoTrip: Trip = {
           query: "Susukino Sapporo lunch",
           note: "스프카레·라멘 중 선택. 인기 집은 대기 있으니 후보 두 곳을 정해 두기",
           tags: ["도보 10분", "제안"],
+          lat: 43.0554,
+          lng: 141.3534,
         },
         {
           id: "sp-d2-s5",
@@ -176,6 +202,8 @@ export const sapporoTrip: Trip = {
           query: "Hokkaido Shrine Sapporo",
           note: "지하철 마루야마코엔역 하차 후 도보. 눈 덮인 참배로가 좋다. 경내는 해가 지기 전에",
           tags: ["지하철 15분", "제안"],
+          lat: 43.0541,
+          lng: 141.3078,
         },
         {
           id: "sp-d2-s6",
@@ -185,6 +213,8 @@ export const sapporoTrip: Trip = {
           query: "Maruyama Park Sapporo",
           note: "신궁 바로 옆. 눈길이라 미끄럼 주의. 너무 추우면 신궁 안에서 마무리하고 이동",
           tags: ["도보 5분", "제안"],
+          lat: 43.0518,
+          lng: 141.3125,
         },
         {
           id: "sp-d2-s7",
@@ -194,6 +224,8 @@ export const sapporoTrip: Trip = {
           query: "Mt. Moiwa Ropeway Sapporo",
           note: "12월 일몰이 16시 전후라 이 시간에 올라가면 노을과 야경을 한 번에 본다. 노면전차+셔틀, 운행 여부와 막차 확인",
           tags: ["노면전차 20분", "제안"],
+          lat: 43.0289,
+          lng: 141.3324,
         },
         {
           id: "sp-d2-s8",
@@ -203,6 +235,8 @@ export const sapporoTrip: Trip = {
           query: "Susukino Sapporo dinner jingisukan",
           note: "모이와야마에서 내려와 징기스칸. 금요일 밤이라 예약 권장",
           tags: ["제안"],
+          lat: 43.0554,
+          lng: 141.3534,
         },
         {
           id: "sp-d2-s9",
@@ -212,6 +246,8 @@ export const sapporoTrip: Trip = {
           query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
           note: "호텔 귀가",
           tags: ["숙소"],
+          lat: 43.0695,
+          lng: 141.3586,
         },
       ],
     },
@@ -231,6 +267,8 @@ export const sapporoTrip: Trip = {
           query: "Otaru Station Hokkaido",
           note: "JR 쾌속 약 35~40분. 자유석이라 출발 10분 전 승강장. 겨울 지연 대비해 한 편 앞 열차도 확인",
           tags: ["JR 40분", "제안"],
+          lat: 43.1977,
+          lng: 140.9937,
         },
         {
           id: "sp-d3-s3",
@@ -240,6 +278,8 @@ export const sapporoTrip: Trip = {
           query: "Otaru Canal Hokkaido",
           note: "역에서 도보 10분. 겨울 산책로는 미끄럽고 운하 조명 점등 시간은 계절마다 다르니 확인",
           tags: ["도보 10분", "제안"],
+          lat: 43.1993,
+          lng: 141.0018,
         },
         {
           id: "sp-d3-s5",
@@ -249,6 +289,8 @@ export const sapporoTrip: Trip = {
           query: "Otaru Music Box Museum Sakaimachi",
           note: "유리 공방·과자집이 이어지는 거리. 실내 위주로 돌면 추위에 대응하기 좋다",
           tags: ["도보 15분", "제안"],
+          lat: 43.1904,
+          lng: 141.0079,
         },
         {
           id: "sp-d3-s6",
@@ -258,6 +300,8 @@ export const sapporoTrip: Trip = {
           query: "LeTAO Main Store Otaru",
           note: "치즈케이크로 쉬어 가기. 웨이팅이 길면 근처 北菓楼로 대체",
           tags: ["도보 5분", "제안"],
+          lat: 43.1908,
+          lng: 141.0076,
         },
         {
           id: "sp-d3-s7",
@@ -267,6 +311,8 @@ export const sapporoTrip: Trip = {
           query: "Otaru Station Hokkaido",
           note: "JR 쾌속 약 40분. 귀성 시간대라 앉을 자리는 승강장에서 일찍",
           tags: ["JR 40분"],
+          lat: 43.1977,
+          lng: 140.9937,
         },
         {
           id: "sp-d3-s8",
@@ -276,6 +322,8 @@ export const sapporoTrip: Trip = {
           query: "Sapporo Station restaurants dinner",
           note: "역 빌딩 안에서 저녁. 호텔까지 도보 10분이라 무리 없이 마무리",
           tags: ["도보 10분", "제안"],
+          lat: 43.0686,
+          lng: 141.3508,
         },
         {
           id: "sp-d3-s9",
@@ -285,6 +333,8 @@ export const sapporoTrip: Trip = {
           query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
           note: "호텔 귀가. 내일 체크아웃 전에 짐 정리",
           tags: ["숙소"],
+          lat: 43.0695,
+          lng: 141.3586,
         },
       ],
     },
@@ -304,6 +354,8 @@ export const sapporoTrip: Trip = {
           query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
           note: "체크아웃 11:00. 짐을 프런트에 맡기고 주변을 다녀와도 된다",
           tags: ["숙소", "체크아웃 11:00"],
+          lat: 43.0695,
+          lng: 141.3586,
         },
         {
           id: "sp-d4-s2",
@@ -313,6 +365,8 @@ export const sapporoTrip: Trip = {
           query: "Sapporo Station shopping",
           note: "삿포로역·다이마루 지하에서 기념품. 호텔에서 도보 10분",
           tags: ["도보 10분", "제안"],
+          lat: 43.0686,
+          lng: 141.3508,
         },
         {
           id: "sp-d4-s3",
@@ -323,6 +377,8 @@ export const sapporoTrip: Trip = {
           note: "체크아웃 11:00. 짐 찾아 삿포로역으로 이동",
           tags: ["숙소", "체크아웃 11:00"],
           booked: true,
+          lat: 43.0695,
+          lng: 141.3586,
         },
         {
           id: "sp-d4-s4",
@@ -332,6 +388,8 @@ export const sapporoTrip: Trip = {
           query: "Sapporo Station lunch",
           note: "역 주변에서 점심. 13시 출발 열차에 맞춰 여유 있게",
           tags: ["도보 10분", "제안"],
+          lat: 43.0686,
+          lng: 141.3508,
         },
         {
           id: "sp-d4-s5",
@@ -341,6 +399,8 @@ export const sapporoTrip: Trip = {
           query: "New Chitose Airport",
           note: "JR 쾌속 에어포트 약 40분. 국제선 2시간 전 도착 기준으로 이 열차",
           tags: ["JR 40분"],
+          lat: 43.0686,
+          lng: 141.3508,
         },
         {
           id: "sp-d4-s6",
@@ -350,6 +410,8 @@ export const sapporoTrip: Trip = {
           query: "New Chitose Airport",
           note: "국제선 체크인·수하물 위탁 후 면세점·식당 이용",
           tags: ["국제선 2시간 전"],
+          lat: 42.7752,
+          lng: 141.6923,
         },
         {
           id: "sp-d4-s7",
@@ -360,6 +422,8 @@ export const sapporoTrip: Trip = {
           note: "16:55 신치토세 출발, 20:10 인천 도착 (약 3시간 15분)",
           tags: ["예약", "3시간 15분"],
           booked: true,
+          lat: 42.7752,
+          lng: 141.6923,
         },
         {
           id: "sp-d4-s8",
@@ -369,6 +433,8 @@ export const sapporoTrip: Trip = {
           query: "Incheon International Airport",
           note: "입국 수속 후 귀가",
           tags: ["20:10 도착"],
+          lat: 37.4602,
+          lng: 126.4407,
         },
       ],
     },
