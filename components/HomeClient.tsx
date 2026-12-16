@@ -1100,6 +1100,10 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
               isEditor={canEditTrip}
               geocodingDayId={geocodingDayId}
               onSelectStop={handleSelectStopFromMap}
+              onClearStop={() => {
+                setSelectedStop(null);
+                setInlineMapStop(null);
+              }}
               onBackfillDayCoords={(dayId) => void handleBackfillDayCoords(dayId)}
               onExpandMap={(dayId) => setRouteModalDayId(dayId)}
             />

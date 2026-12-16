@@ -89,7 +89,7 @@ describe("MapPanel", () => {
     expect(markup).not.toContain("자동 찾기");
   });
 
-  it("falls back to single-place Google iframe when day has zero coordinates and stop is selected", () => {
+  it("renders single-place Google iframe and 루트 지도 switch button when a stop is selected even if day has zero coordinates", () => {
     const noCoordDays: Day[] = [
       {
         id: "d1",
@@ -113,8 +113,11 @@ describe("MapPanel", () => {
     );
 
     expect(markup).toContain("<iframe");
+    expect(markup).toContain("https://maps.google.com/maps?q=Odori");
+    expect(markup).toContain("루트 지도");
     expect(markup).not.toContain("map-open-link");
     expect(markup).not.toContain("map-actions");
+    expect(markup).not.toContain("route-map__canvas");
   });
 
   it("hides day pills when activeDay locks to a specific day", () => {
@@ -134,7 +137,7 @@ describe("MapPanel", () => {
     expect(markup).toContain("route-map__canvas");
   });
 
-  it("renders selected stop details and interactive route canvas without iframe when coordinates exist", () => {
+  it("renders selected stop single-place Google iframe even when day and stop have coordinates", () => {
     const markup = renderToStaticMarkup(
       React.createElement(MapPanel, {
         days: DAYS,
@@ -144,19 +147,44 @@ describe("MapPanel", () => {
         stop: DAYS[0].stops[0],
         visited: [],
         onSelectStop: () => {},
+        onExpandMap: () => {},
       }),
     );
 
     expect(markup).toContain("오도리 공원");
-    expect(markup).toContain("route-map__btn map-open-link");
-    expect(markup).toContain("Google Maps");
-    expect(markup).toContain("https://www.google.com/maps/search/?api=1&amp;query=Odori");
+    expect(markup).toContain("<iframe");
+    expect(markup).toContain("https://maps.google.com/maps?q=Odori");
+    expect(markup).toContain("루트 지도");
+    expect(markup).not.toContain("route-map__canvas");
+    expect(markup).not.toContain("map-day-pills");
+    expect(markup).not.toContain("전체 맞춤");
+    expect(markup).not.toContain("크게 보기");
+    expect(markup).not.toContain("위치 미확인 장소");
+    expect(markup).not.toContain("map-open-link");
     expect(markup).not.toContain("장소 열기");
     expect(markup).not.toContain("숙소에서 길찾기");
     expect(markup).not.toContain("오늘 경로");
     expect(markup).not.toContain("map-actions");
-    expect(markup).toContain("route-map__canvas");
-    expect(markup).not.toContain("<iframe");
+  });
+
+  it("renders unlocated stop's own Google iframe even when other stops in the same day have coordinates", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(MapPanel, {
+        days: DAYS,
+        hotel: HOTEL,
+        activeDay: "all",
+        day: DAYS[0],
+        stop: DAYS[0].stops[1],
+        visited: [],
+        onSelectStop: () => {},
+      }),
+    );
+
+    expect(markup).toContain("미확인 맛집");
+    expect(markup).toContain("<iframe");
+    expect(markup).toContain("https://maps.google.com/maps?q=Unknown");
+    expect(markup).toContain("루트 지도");
+    expect(markup).not.toContain("route-map__canvas");
   });
 
   it("supports legacy caller props without days and renders empty state when no coordinates exist", () => {

@@ -149,10 +149,6 @@
   height: 240px;
 }
 
-.route-map__canvas.is-inline-stop {
-  height: 220px;
-}
-
 .route-map__canvas.is-modal {
   height: min(64vh, 560px);
 }
@@ -410,11 +406,4 @@ body[data-chat-resizing="true"] .route-map__canvas {
   font-size: 0.82rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.inline-map__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }

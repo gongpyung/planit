@@ -44,7 +44,7 @@ describe("DayRouteMapCanvas", () => {
     expect(markup).toContain("is-panel");
   });
 
-  it("renders variant classes for inline-day, inline-stop, and modal", () => {
+  it("renders variant classes for inline-day and modal", () => {
     const model = buildDayRouteModel({
       day: {
         id: "d1",
@@ -57,7 +57,7 @@ describe("DayRouteMapCanvas", () => {
       hotel: { name: "Hotel", displayName: "호텔", query: "Hotel" },
     });
 
-    for (const variant of ["inline-day", "inline-stop", "modal"] as const) {
+    for (const variant of ["inline-day", "modal"] as const) {
       const markup = renderToStaticMarkup(
         React.createElement(DayRouteMapCanvas, {
           model,

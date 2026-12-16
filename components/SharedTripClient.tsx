@@ -237,6 +237,10 @@ export function SharedTripClient({
             visited={visited}
             isEditor={false}
             onSelectStop={handleSelectStopFromMap}
+            onClearStop={() => {
+              setSelectedStop(null);
+              setInlineMapStop(null);
+            }}
             onExpandMap={(dayId) => setRouteModalDayId(dayId)}
           />
         </main>

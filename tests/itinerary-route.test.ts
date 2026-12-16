@@ -96,7 +96,7 @@ describe("ItineraryList route badges and inline maps", () => {
     expect(markup).toContain('<span class="stop-order-badge" aria-hidden="true">2</span>');
   });
 
-  it("renders interactive DayRouteMapCanvas inside inline-map when stop has coordinates", () => {
+  it("renders single-place Google Maps iframe inside inline-map even when stop and day have coordinates", () => {
     const markup = renderToStaticMarkup(
       React.createElement(ItineraryList, {
         days: [DAY],
@@ -112,19 +112,20 @@ describe("ItineraryList route badges and inline maps", () => {
     );
 
     expect(markup).toContain("inline-map");
-    expect(markup).toContain("inline-map__actions");
-    expect(markup).toContain("route-map__canvas is-inline-stop");
-    expect(markup).toContain("전체 루트 크게 보기");
-    expect(markup).toContain("Google Maps");
-    expect(markup).toContain("https://www.google.com/maps/search/?api=1&amp;query=Odori");
+    expect(markup).toContain("<iframe");
+    expect(markup).toContain("https://maps.google.com/maps?q=Odori");
+    expect(markup).toContain("닫기");
+    expect(markup).not.toContain("route-map__canvas");
+    expect(markup).not.toContain("전체 루트 크게 보기");
+    expect(markup).not.toContain("inline-map__actions");
+    expect(markup).not.toContain("map-open-link");
     expect(markup).not.toContain("장소 열기");
     expect(markup).not.toContain("숙소에서 길찾기");
     expect(markup).not.toContain("오늘 경로");
     expect(markup).not.toContain("map-actions");
-    expect(markup).not.toContain("<iframe");
   });
 
-  it("falls back to Google Maps iframe inside inline-map when neither stop, day, nor hotel has coordinates", () => {
+  it("renders single-place Google Maps iframe inside inline-map when stop has no coordinates", () => {
     const noCoordDay: Day = {
       id: "d1",
       date: "2026-12-17",
@@ -150,10 +151,12 @@ describe("ItineraryList route badges and inline maps", () => {
     );
 
     expect(markup).toContain("inline-map");
-    expect(markup).toContain("inline-map__actions");
     expect(markup).toContain("<iframe");
+    expect(markup).toContain("https://maps.google.com/maps?q=Odori");
+    expect(markup).toContain("닫기");
     expect(markup).not.toContain("route-map__canvas");
     expect(markup).not.toContain("전체 루트 크게 보기");
+    expect(markup).not.toContain("inline-map__actions");
     expect(markup).not.toContain("map-open-link");
     expect(markup).not.toContain("https://www.google.com/maps/search/");
     expect(markup).not.toContain("map-actions");

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { buildDayRouteModel, formatRouteDistance, resolveFocusedDay } from "@/lib/dayRoute";
 import { monthDay, weekday } from "@/lib/format";
 import { LABELS } from "@/lib/labels";
-import { googleEmbedUrl, googleSearchUrl } from "@/lib/maps";
+import { googleEmbedUrl } from "@/lib/maps";
 import type { Day, Hotel, Stop } from "@/lib/types";
 import { DayRouteMapCanvas } from "./DayRouteMapCanvas";
 import { Icon } from "./Icon";
@@ -143,6 +143,7 @@ export type MapPanelProps = {
   isEditor?: boolean;
   geocodingDayId?: string | null;
   onSelectStop?: (dayId: string, stopId: string) => void;
+  onClearStop?: () => void;
   onBackfillDayCoords?: (dayId: string) => void;
   onExpandMap?: (focusedDayId: string) => void;
 };
@@ -158,16 +159,30 @@ export function MapPanel({
   isEditor = false,
   geocodingDayId = null,
   onSelectStop,
+  onClearStop,
   onBackfillDayCoords,
   onExpandMap,
 }: MapPanelProps) {
   const [preferredDayId, setPreferredDayId] = useState<string | null>(null);
+  const [showRouteOverride, setShowRouteOverride] = useState(false);
   const [fitTrigger, setFitTrigger] = useState(0);
 
-  // Reset pill override when Stop selection or activeDay changes so clicking a Stop focuses its Day.
+  const selectedDayId = day?.id ?? null;
+  const selectedPropStopId = stop?.id ?? null;
+
+  // Selecting a Stop clears overrides so the clicked Stop's Day and single-place map show immediately.
+  useEffect(() => {
+    if (selectedDayId && selectedPropStopId) {
+      setPreferredDayId(null);
+      setShowRouteOverride(false);
+    }
+  }, [selectedDayId, selectedPropStopId]);
+
+  // Reset overrides when activeDay filter changes.
   useEffect(() => {
     setPreferredDayId(null);
-  }, [day?.id, stop?.id, activeDay]);
+    setShowRouteOverride(false);
+  }, [activeDay]);
 
   const effectiveDays = days.length > 0 ? days : day ? [day] : [];
   const focusedDay = resolveFocusedDay(
@@ -181,44 +196,41 @@ export function MapPanel({
     : -1;
 
   const selectedStopId =
-    focusedDay && day && stop && focusedDay.id === day.id ? stop.id : null;
-
-  const model = buildDayRouteModel({
-    day: focusedDay,
-    hotel,
-    selectedStopId,
-    visited,
-    activeCategories,
-  });
-
-  const hotelQuery = hotel.query || hotel.name;
-  const hotelLabel = hotel.displayName || hotel.name || "지도";
-  const activeQuery = stop && selectedStopId ? stop.query || stop.name : hotelQuery;
-  const useIframeFallback = Boolean(
-    model.pins.length === 0 && !model.hotelPin && selectedStopId && stop && activeQuery,
-  );
-
+    !showRouteOverride && focusedDay && day && stop && focusedDay.id === day.id ? stop.id : null;
   const selectedStopQuery = stop && selectedStopId ? (stop.query || stop.name).trim() : "";
-  const selectedStopMapUrl =
-    !useIframeFallback && model.fitPoints.length > 0 && selectedStopQuery
-      ? googleSearchUrl(selectedStopQuery)
-      : "";
+  const showSingleStop = Boolean(selectedStopId && stop && selectedStopQuery);
+
+  const model = showSingleStop
+    ? null
+    : buildDayRouteModel({
+        day: focusedDay,
+        hotel,
+        selectedStopId: null,
+        visited,
+        activeCategories,
+      });
+
+  const hotelLabel = hotel.displayName || hotel.name || "지도";
 
   const focusedDayDate = focusedDay ? monthDay(focusedDay.date) : "";
   const focusedDayLabel = focusedDay
     ? `${focusedDayIndex + 1}일${focusedDayDate ? ` · ${focusedDayDate}` : ""}`
     : hotelLabel;
   const headerTitle =
-    stop && selectedStopId
+    showSingleStop && stop
       ? stop.name
       : focusedDay
         ? `${focusedDayIndex + 1}일 ${LABELS.dayRouteMap}`
         : hotelLabel;
-  const subtitle = focusedDay
-    ? `${focusedDayLabel} · 표시 ${model.pins.length}/${focusedDay.stops.length}곳${
-        model.totalDistanceMeters > 0 ? ` · 직선 ${formatRouteDistance(model.totalDistanceMeters)}` : ""
-      }`
-    : undefined;
+  const subtitle = showSingleStop
+    ? focusedDay
+      ? focusedDayLabel
+      : undefined
+    : focusedDay && model
+      ? `${focusedDayLabel} · 표시 ${model.pins.length}/${focusedDay.stops.length}곳${
+          model.totalDistanceMeters > 0 ? ` · 직선 ${formatRouteDistance(model.totalDistanceMeters)}` : ""
+        }`
+      : undefined;
 
   return (
     <section className="map-panel" aria-label="지도">
@@ -231,7 +243,7 @@ export function MapPanel({
             </div>
           </div>
 
-          {activeDay === "all" && effectiveDays.length > 1 ? (
+          {!showSingleStop && activeDay === "all" && effectiveDays.length > 1 ? (
             <DayPills
               days={effectiveDays}
               focusedDayId={focusedDay?.id ?? null}
@@ -240,9 +252,22 @@ export function MapPanel({
             />
           ) : null}
 
-          {!useIframeFallback &&
-          focusedDay &&
-          (model.fitPoints.length > 0 || onExpandMap || selectedStopMapUrl) ? (
+          {showSingleStop && focusedDay ? (
+            <div className="route-map__controls">
+              <button
+                type="button"
+                className="route-map__btn"
+                onClick={() => {
+                  setPreferredDayId(focusedDay.id);
+                  setShowRouteOverride(true);
+                  onClearStop?.();
+                }}
+              >
+                <Icon name="map" size={14} />
+                {LABELS.dayRouteMap}
+              </button>
+            </div>
+          ) : !showSingleStop && focusedDay && model && (model.fitPoints.length > 0 || onExpandMap) ? (
             <div className="route-map__controls">
               {model.fitPoints.length > 0 ? (
                 <button
@@ -264,31 +289,20 @@ export function MapPanel({
                   {LABELS.expandMap}
                 </button>
               ) : null}
-              {selectedStopMapUrl ? (
-                <a
-                  className="route-map__btn map-open-link"
-                  href={selectedStopMapUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icon name="externalLink" size={14} />
-                  {LABELS.openInGoogleMaps}
-                </a>
-              ) : null}
             </div>
           ) : null}
         </div>
 
         <div className="map-frame-wrap">
-          {useIframeFallback && stop ? (
+          {showSingleStop && stop ? (
             <iframe
               title={`${stop.name} Google Maps`}
-              src={googleEmbedUrl(activeQuery)}
+              src={googleEmbedUrl(selectedStopQuery)}
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
               allowFullScreen
             />
-          ) : model.fitPoints.length > 0 ? (
+          ) : model && model.fitPoints.length > 0 ? (
             <DayRouteMapCanvas
               model={model}
               selectedStopId={selectedStopId}
@@ -301,18 +315,20 @@ export function MapPanel({
           )}
         </div>
 
-        <MissingCoordsBanner
-          missingStops={model.missingStops}
-          missingHotel={model.missingHotel}
-          hotelName={hotel.displayName || hotel.name}
-          dayId={focusedDay?.id ?? null}
-          isEditor={isEditor}
-          geocodingDayId={geocodingDayId}
-          onBackfillDayCoords={onBackfillDayCoords}
-        />
+        {!showSingleStop && model ? (
+          <MissingCoordsBanner
+            missingStops={model.missingStops}
+            missingHotel={model.missingHotel}
+            hotelName={hotel.displayName || hotel.name}
+            dayId={focusedDay?.id ?? null}
+            isEditor={isEditor}
+            geocodingDayId={geocodingDayId}
+            onBackfillDayCoords={onBackfillDayCoords}
+          />
+        ) : null}
 
         <div className="map-details">
-          {day && stop && selectedStopId ? (
+          {showSingleStop && day && stop ? (
             <StopDetails day={day} stop={stop} />
           ) : (
             <>

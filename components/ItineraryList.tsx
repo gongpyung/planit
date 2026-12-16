@@ -7,12 +7,11 @@ import { StopSortList } from "./StopSortList";
 import {
   buildDayRouteModel,
   formatRouteDistance,
-  hasCoords,
   type DayRouteModel,
 } from "@/lib/dayRoute";
 import { monthDay, weekday } from "@/lib/format";
 import { LABELS } from "@/lib/labels";
-import { googleEmbedUrl, googleSearchUrl } from "@/lib/maps";
+import { googleEmbedUrl } from "@/lib/maps";
 import type { Day, Hotel, Stop } from "@/lib/types";
 import { DayRouteMapCanvas } from "./DayRouteMapCanvas";
 import { Icon } from "./Icon";
@@ -103,13 +102,15 @@ export function ItineraryList({
             : inlineMapStop?.dayId === day.id
               ? inlineMapStop.stopId
               : null;
-        const dayRouteModel = buildDayRouteModel({
-          day,
-          hotel,
-          selectedStopId: daySelectedStopId,
-          visited: visitedSet,
-          activeCategories: categorySet,
-        });
+        const dayRouteModel = isDayRouteOpen
+          ? buildDayRouteModel({
+              day,
+              hotel,
+              selectedStopId: daySelectedStopId,
+              visited: visitedSet,
+              activeCategories: categorySet,
+            })
+          : null;
         const stopOrderMap = new Map(day.stops.map((stop, idx) => [stop.id, idx + 1]));
         const toggleDayRoute = () =>
           setOpenRouteDayIds((prev) => ({ ...prev, [day.id]: !prev[day.id] }));
@@ -171,7 +172,7 @@ export function ItineraryList({
               )}
             </header>
 
-            {isDayRouteOpen ? (
+            {isDayRouteOpen && dayRouteModel ? (
               <DayRouteInlinePanel
                 day={day}
                 dayIndex={dayIndex}
@@ -209,10 +210,6 @@ export function ItineraryList({
                   const isInlineOpen =
                     inlineMapStop?.dayId === day.id && inlineMapStop?.stopId === stop.id;
                   const stopQuery = (stop.query || stop.name).trim();
-                  const stopMapUrl =
-                    dayRouteModel.fitPoints.length > 0 && stopQuery
-                      ? googleSearchUrl(stopQuery)
-                      : "";
 
                   return (
                     <Fragment key={stop.id}>
@@ -228,55 +225,26 @@ export function ItineraryList({
                             <div>
                               <h4>{stop.name}</h4>
                             </div>
-                            <div className="inline-map__actions">
-                              {dayRouteModel.fitPoints.length > 0 && onExpandDayRoute ? (
-                                <button
-                                  type="button"
-                                  className="route-map__btn"
-                                  onClick={() => onExpandDayRoute(day.id)}
-                                >
-                                  <Icon name="maximize" size={14} />
-                                  전체 루트 크게 보기
-                                </button>
-                              ) : null}
-                              {stopMapUrl ? (
-                                <a
-                                  className="route-map__btn map-open-link"
-                                  href={stopMapUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  <Icon name="externalLink" size={14} />
-                                  {LABELS.openInGoogleMaps}
-                                </a>
-                              ) : null}
-                              <button
-                                type="button"
-                                className="inline-map__close"
-                                aria-label={`${stop.name} 인라인 지도 닫기`}
-                                onClick={() => onCloseInlineMap?.()}
-                              >
-                                {LABELS.inlineMapClose}
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              className="inline-map__close"
+                              aria-label={`${stop.name} 인라인 지도 닫기`}
+                              onClick={() => onCloseInlineMap?.()}
+                            >
+                              {LABELS.inlineMapClose}
+                            </button>
                           </div>
                           <div className="inline-map__frame">
-                            {dayRouteModel.fitPoints.length > 0 ? (
-                              <DayRouteMapCanvas
-                                model={dayRouteModel}
-                                selectedStopId={daySelectedStopId}
-                                focusStopId={hasCoords(stop) ? stop.id : undefined}
-                                variant="inline-stop"
-                                onSelectStop={onSelectStop}
-                              />
-                            ) : (
+                            {stopQuery ? (
                               <iframe
                                 title={`${stop.name} Google Maps`}
-                                src={googleEmbedUrl(stop.query || stop.name)}
+                                src={googleEmbedUrl(stopQuery)}
                                 loading="lazy"
                                 referrerPolicy="no-referrer-when-downgrade"
                                 allowFullScreen
                               />
+                            ) : (
+                              <p className="empty-state">표시할 장소 정보가 없습니다.</p>
                             )}
                           </div>
                           <div className="inline-map__details">

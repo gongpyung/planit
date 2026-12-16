@@ -6,9 +6,8 @@ import { MAP_TILE_CONFIG, type DayRouteModel } from "@/lib/dayRoute";
 export type DayRouteMapCanvasProps = {
   model: DayRouteModel;
   selectedStopId?: string | null;
-  focusStopId?: string | null;
   fitTrigger?: number;
-  variant?: "panel" | "inline-day" | "inline-stop" | "modal";
+  variant?: "panel" | "inline-day" | "modal";
   onSelectStop: (dayId: string, stopId: string) => void;
 };
 
@@ -38,7 +37,6 @@ const HOTEL_PIN_SVG =
 export function DayRouteMapCanvas({
   model,
   selectedStopId = null,
-  focusStopId = null,
   fitTrigger = 0,
   variant = "panel",
   onSelectStop,
@@ -52,21 +50,11 @@ export function DayRouteMapCanvas({
 
   const modelRef = useRef(model);
   modelRef.current = model;
-  const focusStopIdRef = useRef(focusStopId);
-  focusStopIdRef.current = focusStopId;
 
   const lastFittedKeyRef = useRef<string>("");
   const lastPanKeyRef = useRef<string>("");
 
   function fitToModel(L: LeafletModule, map: import("leaflet").Map, current: DayRouteModel, animate: boolean) {
-    const activeFocusStopId = focusStopIdRef.current;
-    if (activeFocusStopId) {
-      const target = current.pins.find((p) => p.stopId === activeFocusStopId);
-      if (target) {
-        map.setView([target.lat, target.lng], 15, { animate: false });
-        return;
-      }
-    }
     if (current.fitPoints.length === 1) {
       map.setView(current.fitPoints[0], 15, { animate: false });
       return;
@@ -181,7 +169,7 @@ export function DayRouteMapCanvas({
 
       renderLayers(L, map, group);
       const current = modelRef.current;
-      const fitKey = `${current.dayId ?? "none"}:${current.fitPoints.map((p) => p.join(",")).join(";")}:${focusStopIdRef.current ?? ""}`;
+      const fitKey = `${current.dayId ?? "none"}:${current.fitPoints.map((p) => p.join(",")).join(";")}`;
       lastFittedKeyRef.current = fitKey;
       fitToModel(L, map, current, false);
 
@@ -222,13 +210,13 @@ export function DayRouteMapCanvas({
 
     renderLayers(L, map, group);
 
-    const fitKey = `${model.dayId ?? "none"}:${model.fitPoints.map((p) => p.join(",")).join(";")}:${focusStopId ?? ""}`;
+    const fitKey = `${model.dayId ?? "none"}:${model.fitPoints.map((p) => p.join(",")).join(";")}`;
     if (fitKey !== lastFittedKeyRef.current) {
       lastFittedKeyRef.current = fitKey;
       fitToModel(L, map, model, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, focusStopId]);
+  }, [model]);
 
   useEffect(() => {
     if (!fitTrigger) return;
@@ -240,7 +228,7 @@ export function DayRouteMapCanvas({
   }, [fitTrigger]);
 
   useEffect(() => {
-    if (!selectedStopId || focusStopId) return;
+    if (!selectedStopId) return;
     const map = mapRef.current;
     if (!map) return;
     const panKey = `${model.dayId ?? ""}:${selectedStopId}`;
@@ -252,7 +240,7 @@ export function DayRouteMapCanvas({
     if (!bounds.contains([activePin.lat, activePin.lng])) {
       map.panTo([activePin.lat, activePin.lng], { animate: !prefersReducedMotion() });
     }
-  }, [model, selectedStopId, focusStopId]);
+  }, [model, selectedStopId]);
 
   return (
     <div
