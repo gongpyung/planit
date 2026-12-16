@@ -347,7 +347,7 @@ export function DayRouteInlinePanel({
           <button
             type="button"
             className="inline-map__close"
-            aria-label={`${dayIndex + 1}일 루트 지도 닫기`}
+            aria-label={`${dayIndex + 1}일 ${LABELS.dayRouteMap} 닫기`}
             onClick={onClose}
           >
             {LABELS.inlineMapClose}

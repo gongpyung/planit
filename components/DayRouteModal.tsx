@@ -78,7 +78,7 @@ export function DayRouteModal({
             <DayPills
               days={days}
               focusedDayId={focusedDay?.id ?? null}
-              ariaLabel="일차별 루트 전환"
+              ariaLabel="지도 일차 선택"
               onSelectDay={onSelectFocusedDay}
             />
           ) : (
@@ -124,7 +124,7 @@ export function DayRouteModal({
             onSelectStop={onSelectStop}
           />
         ) : (
-          <p className="empty-state">좌표가 등록된 장소를 추가하면 루트 지도가 표시됩니다.</p>
+          <p className="empty-state">좌표가 등록된 장소를 추가하면 전체 지도가 표시됩니다.</p>
         )}
 
         <MissingCoordsBanner

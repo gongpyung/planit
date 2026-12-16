@@ -48,14 +48,14 @@ describe("ItineraryList route badges and inline maps", () => {
     expect(markup).toContain(">2<");
     expect(markup).toContain('<span class="stop-title-lead"><span class="stop-order-badge" aria-hidden="true">1</span><strong class="stop-name">공항</strong></span>');
     expect(markup).toContain("day-route-toggle");
-    expect(markup).toContain("루트 지도");
+    expect(markup).toContain("전체 지도");
     expect(markup).not.toContain("day-mode-trigger");
     expect(markup).not.toContain("<select");
     expect(markup).not.toContain("오늘 경로");
     expect(markup.indexOf("장소")).toBeLessThan(markup.indexOf("day-route-toggle"));
   });
 
-  it("renders day-header-links with 루트 지도 toggle and omits travel mode and 오늘 경로 in read-only mode", () => {
+  it("renders day-header-links with 전체 지도 toggle and omits travel mode and 오늘 경로 in read-only mode", () => {
     const markup = renderToStaticMarkup(
       React.createElement(ItineraryList, {
         days: [DAY],
@@ -71,7 +71,7 @@ describe("ItineraryList route badges and inline maps", () => {
 
     expect(markup).toContain("day-header-links");
     expect(markup).toContain("day-route-toggle");
-    expect(markup).toContain("루트 지도");
+    expect(markup).toContain("전체 지도");
     expect(markup).not.toContain("day-mode-trigger");
     expect(markup).not.toContain("<select");
     expect(markup).not.toContain("오늘 경로");
@@ -201,7 +201,7 @@ describe("DayRouteInlinePanel", () => {
     expect(markup).toContain("route-map__canvas is-inline-day");
     expect(markup).toContain("전체 맞춤");
     expect(markup).toContain("크게 보기");
-    expect(markup).toContain('aria-label="1일 루트 지도 닫기"');
+    expect(markup).toContain('aria-label="1일 전체 지도 닫기"');
     expect(markup).toContain("닫기");
     expect(markup).toContain("위치 미확인 장소 1곳: 3. 미확인 식당");
     expect(markup).toContain("자동 찾기");
@@ -242,7 +242,7 @@ describe("DayRouteInlinePanel", () => {
     expect(markup).toContain("좌표가 등록된 장소가 없습니다.");
     expect(markup).not.toContain("route-map__canvas");
     expect(markup).not.toContain("전체 맞춤");
-    expect(markup).toContain('aria-label="2일 루트 지도 닫기"');
+    expect(markup).toContain('aria-label="2일 전체 지도 닫기"');
     expect(markup).toContain("위치 미확인 장소 2곳: 1. 미확인 장소, 숙소(호텔)");
     expect(markup).not.toContain("자동 찾기");
   });

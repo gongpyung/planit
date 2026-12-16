@@ -247,7 +247,7 @@ export function DayRouteMapCanvas({
       ref={containerRef}
       className={`route-map__canvas is-${variant}`}
       role="region"
-      aria-label="일차 루트 지도"
+      aria-label="일차 전체 지도"
     />
   );
 }

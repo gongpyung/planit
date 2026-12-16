@@ -25,7 +25,7 @@ The authoritative sequence of **Stop** entries within a **Day**, controlled expl
 _Avoid_: "auto-sort", "time sort"
 
 **Day route**:
-The geographic sequence of plotted **Stop** entries within a single **Day** ordered by **Manual order** (UI copy: `루트 지도`). The trip hotel appears as a separate reference pin and is not connected into the **Day route** sequence unless explicitly listed as a **Stop**.
+The geographic sequence of plotted **Stop** entries within a single **Day** ordered by **Manual order** (UI copy: `전체 지도`). The trip hotel appears as a separate reference pin and is not connected into the **Day route** sequence unless explicitly listed as a **Stop**.
 _Avoid_: "day map", "itinerary path", "course"
 
 **Chat thread**:

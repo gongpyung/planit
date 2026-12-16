@@ -89,7 +89,7 @@ describe("MapPanel", () => {
     expect(markup).not.toContain("자동 찾기");
   });
 
-  it("renders single-place Google iframe and 루트 지도 switch button when a stop is selected even if day has zero coordinates", () => {
+  it("renders single-place Google iframe and 전체 지도 switch button when a stop is selected even if day has zero coordinates", () => {
     const noCoordDays: Day[] = [
       {
         id: "d1",
@@ -114,7 +114,7 @@ describe("MapPanel", () => {
 
     expect(markup).toContain("<iframe");
     expect(markup).toContain("https://maps.google.com/maps?q=Odori");
-    expect(markup).toContain("루트 지도");
+    expect(markup).toContain("전체 지도");
     expect(markup).not.toContain("map-open-link");
     expect(markup).not.toContain("map-actions");
     expect(markup).not.toContain("route-map__canvas");
@@ -132,7 +132,7 @@ describe("MapPanel", () => {
     );
 
     expect(markup).not.toContain("map-day-pills");
-    expect(markup).toContain("2일 루트 지도");
+    expect(markup).toContain("2일 전체 지도");
     expect(markup).toContain("둘째날 요약");
     expect(markup).toContain("route-map__canvas");
   });
@@ -154,7 +154,7 @@ describe("MapPanel", () => {
     expect(markup).toContain("오도리 공원");
     expect(markup).toContain("<iframe");
     expect(markup).toContain("https://maps.google.com/maps?q=Odori");
-    expect(markup).toContain("루트 지도");
+    expect(markup).toContain("전체 지도");
     expect(markup).not.toContain("route-map__canvas");
     expect(markup).not.toContain("map-day-pills");
     expect(markup).not.toContain("전체 맞춤");
@@ -183,7 +183,7 @@ describe("MapPanel", () => {
     expect(markup).toContain("미확인 맛집");
     expect(markup).toContain("<iframe");
     expect(markup).toContain("https://maps.google.com/maps?q=Unknown");
-    expect(markup).toContain("루트 지도");
+    expect(markup).toContain("전체 지도");
     expect(markup).not.toContain("route-map__canvas");
   });
 
@@ -196,7 +196,7 @@ describe("MapPanel", () => {
       }),
     );
 
-    expect(markup).toContain("좌표가 등록된 장소를 추가하면 루트 지도가 표시됩니다.");
+    expect(markup).toContain("좌표가 등록된 장소를 추가하면 전체 지도가 표시됩니다.");
     expect(markup).not.toContain("<iframe");
   });
 });
@@ -221,7 +221,7 @@ describe("DayRouteModal", () => {
     );
 
     expect(markup).toContain("modal-panel modal-panel--map");
-    expect(markup).toContain("1일 루트 지도 · 12/17 (목)");
+    expect(markup).toContain("1일 전체 지도 · 12/17 (목)");
     expect(markup).toContain("map-day-pills");
     expect(markup).toContain("전체 맞춤");
     expect(markup).toContain("route-map__btn map-open-link");
@@ -330,7 +330,7 @@ describe("DayRouteModal", () => {
     expect(markup).not.toContain("map-day-pills");
     expect(markup).toContain("장소 0/1곳");
     expect(markup).toContain("위치 미확인 장소 2곳: 1. 미확인, 숙소(호텔)");
-    expect(markup).toContain("좌표가 등록된 장소를 추가하면 루트 지도가 표시됩니다.");
+    expect(markup).toContain("좌표가 등록된 장소를 추가하면 전체 지도가 표시됩니다.");
     expect(markup).not.toContain("route-map__canvas");
     expect(markup).not.toContain("자동 찾기");
   });

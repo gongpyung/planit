@@ -4,7 +4,7 @@ export const LABELS = {
   itineraryHeading: "일정표",
   mapEyebrow: "Map",
   hotelMapLink: "숙소 지도",
-  dayRouteMap: "루트 지도",
+  dayRouteMap: "전체 지도",
   fitRoute: "전체 맞춤",
   expandMap: "크게 보기",
   findCoords: "자동 찾기",
