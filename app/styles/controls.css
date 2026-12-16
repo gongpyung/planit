@@ -73,8 +73,6 @@
 }
 
 .compact-link,
-.map-open-link,
-.route-link,
 .place-link {
   display: inline-flex;
   align-items: center;
@@ -98,25 +96,8 @@
 }
 
 .compact-link:hover,
-.route-link:hover,
 .place-link:hover {
   background: var(--surface-muted);
-}
-
-.map-open-link,
-.map-actions .place-link:first-child {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-}
-
-.map-open-link:hover,
-.map-actions .place-link:first-child:hover {
-  background: var(--accent-fill-hover);
-}
-
-.route-link,
-.map-actions .place-link:not(:first-child) {
-  color: var(--route-fg);
 }
 
 .category-filter {

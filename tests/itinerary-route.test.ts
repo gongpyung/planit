@@ -37,7 +37,6 @@ describe("ItineraryList route badges and inline maps", () => {
         isEditor: true,
         onSelectStop: () => {},
         onToggleVisited: () => {},
-        onChangeTravelMode: () => {},
         onAddStop: () => {},
         onExpandDayRoute: () => {},
       }),
@@ -50,12 +49,13 @@ describe("ItineraryList route badges and inline maps", () => {
     expect(markup).toContain('<span class="stop-title-lead"><span class="stop-order-badge" aria-hidden="true">1</span><strong class="stop-name">공항</strong></span>');
     expect(markup).toContain("day-route-toggle");
     expect(markup).toContain("루트 지도");
-    expect(markup.indexOf("장소")).toBeLessThan(markup.indexOf("day-mode-trigger"));
-    expect(markup.indexOf("day-mode-trigger")).toBeLessThan(markup.indexOf("오늘 경로"));
-    expect(markup.indexOf("오늘 경로")).toBeLessThan(markup.indexOf("day-route-toggle"));
+    expect(markup).not.toContain("day-mode-trigger");
+    expect(markup).not.toContain("<select");
+    expect(markup).not.toContain("오늘 경로");
+    expect(markup.indexOf("장소")).toBeLessThan(markup.indexOf("day-route-toggle"));
   });
 
-  it("renders day-header-links with 오늘 경로 and 루트 지도 toggle in read-only mode", () => {
+  it("renders day-header-links with 루트 지도 toggle and omits travel mode and 오늘 경로 in read-only mode", () => {
     const markup = renderToStaticMarkup(
       React.createElement(ItineraryList, {
         days: [DAY],
@@ -70,10 +70,11 @@ describe("ItineraryList route badges and inline maps", () => {
     );
 
     expect(markup).toContain("day-header-links");
-    expect(markup).toContain("오늘 경로");
     expect(markup).toContain("day-route-toggle");
     expect(markup).toContain("루트 지도");
-    expect(markup.indexOf("오늘 경로")).toBeLessThan(markup.indexOf("day-route-toggle"));
+    expect(markup).not.toContain("day-mode-trigger");
+    expect(markup).not.toContain("<select");
+    expect(markup).not.toContain("오늘 경로");
   });
 
   it("keeps Manual order sequence badge numbers when filtered by category", () => {
@@ -114,6 +115,12 @@ describe("ItineraryList route badges and inline maps", () => {
     expect(markup).toContain("inline-map__actions");
     expect(markup).toContain("route-map__canvas is-inline-stop");
     expect(markup).toContain("전체 루트 크게 보기");
+    expect(markup).toContain("Google Maps");
+    expect(markup).toContain("https://www.google.com/maps/search/?api=1&amp;query=Odori");
+    expect(markup).not.toContain("장소 열기");
+    expect(markup).not.toContain("숙소에서 길찾기");
+    expect(markup).not.toContain("오늘 경로");
+    expect(markup).not.toContain("map-actions");
     expect(markup).not.toContain("<iframe");
   });
 
@@ -147,6 +154,9 @@ describe("ItineraryList route badges and inline maps", () => {
     expect(markup).toContain("<iframe");
     expect(markup).not.toContain("route-map__canvas");
     expect(markup).not.toContain("전체 루트 크게 보기");
+    expect(markup).not.toContain("map-open-link");
+    expect(markup).not.toContain("https://www.google.com/maps/search/");
+    expect(markup).not.toContain("map-actions");
   });
 });
 

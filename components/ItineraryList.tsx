@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { DropdownMenu } from "radix-ui";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { StopSortList } from "./StopSortList";
@@ -12,18 +11,12 @@ import {
   type DayRouteModel,
 } from "@/lib/dayRoute";
 import { monthDay, weekday } from "@/lib/format";
-import { LABELS, TRAVEL_MODE_LABELS } from "@/lib/labels";
-import { googleEmbedUrl, googleRouteUrl } from "@/lib/maps";
-import { TRAVEL_MODES, type Day, type Hotel, type Stop, type TravelMode } from "@/lib/types";
+import { LABELS } from "@/lib/labels";
+import { googleEmbedUrl, googleSearchUrl } from "@/lib/maps";
+import type { Day, Hotel, Stop } from "@/lib/types";
 import { DayRouteMapCanvas } from "./DayRouteMapCanvas";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 import { MissingCoordsBanner, StopDetails, tagClass } from "./MapPanel";
-
-const TRAVEL_MODE_ICONS: Record<TravelMode, IconName> = {
-  walking: "footprints",
-  transit: "train",
-  driving: "car",
-};
 
 export function visitedKey(dayId: string, stopId: string): string {
   return `${dayId}:${stopId}`;
@@ -47,7 +40,6 @@ export type ItineraryListProps = {
   onToggleVisited: (dayId: string, stopId: string) => void;
   onAddStop?: (dayId: string) => void;
   onEditStop?: (dayId: string, stop: Stop) => void;
-  onChangeTravelMode?: (dayId: string, travelMode: TravelMode) => void;
   onDeleteDay?: (dayId: string) => void;
   onBackfillDayCoords?: (dayId: string) => void;
   onExpandDayRoute?: (dayId: string) => void;
@@ -71,7 +63,6 @@ export function ItineraryList({
   onToggleVisited,
   onAddStop,
   onEditStop,
-  onChangeTravelMode,
   onDeleteDay,
   onBackfillDayCoords,
   onExpandDayRoute,
@@ -89,7 +80,6 @@ export function ItineraryList({
 
   const showAllDays = activeDay === "all";
   const filteringByCategory = showAllDays && categorySet.size > 0;
-  const hotelQuery = hotel.query || hotel.name;
 
   return (
     <div className="day-list">
@@ -106,7 +96,6 @@ export function ItineraryList({
         const dayDateLabel = dayWeekday
           ? `${monthDay(day.date)} (${dayWeekday})`
           : monthDay(day.date);
-        const routeUrl = googleRouteUrl(day.stops, day.travelMode, hotelQuery);
         const isDayRouteOpen = Boolean(openRouteDayIds[day.id]);
         const daySelectedStopId =
           selectedStop?.dayId === day.id
@@ -173,81 +162,10 @@ export function ItineraryList({
                       삭제
                     </button>
                   ) : null}
-                  {onChangeTravelMode ? (
-                    <DropdownMenu.Root modal={false}>
-                      <DropdownMenu.Trigger asChild>
-                        <button
-                          type="button"
-                          className="day-tool-btn day-mode-trigger"
-                          aria-label={`${dayIndex + 1}일 이동 수단: ${TRAVEL_MODE_LABELS[day.travelMode] ?? day.travelMode}`}
-                          title="오늘 경로 이동 수단"
-                        >
-                          <Icon
-                            name={TRAVEL_MODE_ICONS[day.travelMode] ?? "route"}
-                            size={14}
-                            className="day-mode-trigger__icon"
-                          />
-                          <span className="day-mode-trigger__label">
-                            {TRAVEL_MODE_LABELS[day.travelMode] ?? day.travelMode}
-                          </span>
-                          <Icon name="chevronDown" size={14} className="day-mode-trigger__chevron" />
-                        </button>
-                      </DropdownMenu.Trigger>
-
-                      <DropdownMenu.Portal>
-                        <DropdownMenu.Content
-                          className="utility-more__menu day-mode-menu"
-                          align="start"
-                          sideOffset={6}
-                          collisionPadding={12}
-                          aria-label={`${dayIndex + 1}일 이동 수단 선택`}
-                        >
-                          <DropdownMenu.RadioGroup
-                            value={day.travelMode}
-                            onValueChange={(value) => {
-                              if (value !== day.travelMode) {
-                                onChangeTravelMode(day.id, value as TravelMode);
-                              }
-                            }}
-                          >
-                            {TRAVEL_MODES.map((mode) => (
-                              <DropdownMenu.RadioItem
-                                key={mode}
-                                value={mode}
-                                className={`utility-more__item day-mode-menu__item${day.travelMode === mode ? " is-selected" : ""}`}
-                              >
-                                <Icon name={TRAVEL_MODE_ICONS[mode]} size={15} />
-                                <span>{TRAVEL_MODE_LABELS[mode] ?? mode}</span>
-                                <DropdownMenu.ItemIndicator className="day-mode-menu__check">
-                                  <Icon name="check" size={14} />
-                                </DropdownMenu.ItemIndicator>
-                              </DropdownMenu.RadioItem>
-                            ))}
-                          </DropdownMenu.RadioGroup>
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Portal>
-                    </DropdownMenu.Root>
-                  ) : null}
-                  <a
-                    className="route-link"
-                    href={routeUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {LABELS.todayRouteLink}
-                  </a>
                   <DayRouteToggleButton isOpen={isDayRouteOpen} onToggle={toggleDayRoute} />
                 </div>
               ) : (
                 <div className="day-header-links">
-                  <a
-                    className="route-link"
-                    href={routeUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {LABELS.todayRouteLink}
-                  </a>
                   <DayRouteToggleButton isOpen={isDayRouteOpen} onToggle={toggleDayRoute} />
                 </div>
               )}
@@ -290,6 +208,11 @@ export function ItineraryList({
                 visibleStops.map((stop) => {
                   const isInlineOpen =
                     inlineMapStop?.dayId === day.id && inlineMapStop?.stopId === stop.id;
+                  const stopQuery = (stop.query || stop.name).trim();
+                  const stopMapUrl =
+                    dayRouteModel.fitPoints.length > 0 && stopQuery
+                      ? googleSearchUrl(stopQuery)
+                      : "";
 
                   return (
                     <Fragment key={stop.id}>
@@ -315,6 +238,17 @@ export function ItineraryList({
                                   <Icon name="maximize" size={14} />
                                   전체 루트 크게 보기
                                 </button>
+                              ) : null}
+                              {stopMapUrl ? (
+                                <a
+                                  className="route-map__btn map-open-link"
+                                  href={stopMapUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <Icon name="externalLink" size={14} />
+                                  {LABELS.openInGoogleMaps}
+                                </a>
                               ) : null}
                               <button
                                 type="button"
@@ -346,7 +280,7 @@ export function ItineraryList({
                             )}
                           </div>
                           <div className="inline-map__details">
-                            <StopDetails day={day} stop={stop} hotel={hotel} />
+                            <StopDetails day={day} stop={stop} />
                           </div>
                         </div>
                       ) : null}

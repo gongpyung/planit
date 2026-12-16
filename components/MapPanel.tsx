@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { buildDayRouteModel, formatRouteDistance, resolveFocusedDay } from "@/lib/dayRoute";
 import { monthDay, weekday } from "@/lib/format";
 import { LABELS } from "@/lib/labels";
-import { googleEmbedUrl, googleRouteUrl, googleSearchUrl } from "@/lib/maps";
+import { googleEmbedUrl, googleSearchUrl } from "@/lib/maps";
 import type { Day, Hotel, Stop } from "@/lib/types";
 import { DayRouteMapCanvas } from "./DayRouteMapCanvas";
 import { Icon } from "./Icon";
@@ -19,20 +19,12 @@ export function tagClass(tag: string, stop: Pick<Stop, "booked" | "free">): stri
 export function StopDetails({
   day,
   stop,
-  hotel,
   showStopName = false,
 }: {
   day: Day;
   stop: Stop;
-  hotel: Hotel;
   showStopName?: boolean;
 }) {
-  const placeQuery = stop.query || stop.name;
-  const hotelQuery = hotel.query || hotel.name;
-  const fromHotelUrl = hotelQuery
-    ? googleRouteUrl([{ query: hotelQuery }, { query: placeQuery }], day.travelMode, placeQuery)
-    : googleSearchUrl(placeQuery);
-  const todayRouteUrl = googleRouteUrl(day.stops, day.travelMode, hotelQuery || placeQuery);
   const dayWeekday = weekday(day.date);
   const dayDateLabel = dayWeekday ? `${monthDay(day.date)} (${dayWeekday})` : monthDay(day.date);
 
@@ -60,22 +52,6 @@ export function StopDetails({
           ))}
         </div>
       ) : null}
-      <div className="map-actions">
-        <a
-          className="place-link"
-          href={googleSearchUrl(placeQuery)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {LABELS.openPlace}
-        </a>
-        <a className="place-link" href={fromHotelUrl} target="_blank" rel="noreferrer">
-          {LABELS.routeFromHotel}
-        </a>
-        <a className="place-link" href={todayRouteUrl} target="_blank" rel="noreferrer">
-          {LABELS.todayRoute}
-        </a>
-      </div>
     </>
   );
 }
@@ -222,10 +198,10 @@ export function MapPanel({
     model.pins.length === 0 && !model.hotelPin && selectedStopId && stop && activeQuery,
   );
 
-  const externalUrl = focusedDay
-    ? googleRouteUrl(focusedDay.stops, focusedDay.travelMode, hotelQuery || activeQuery)
-    : activeQuery
-      ? googleSearchUrl(activeQuery)
+  const selectedStopQuery = stop && selectedStopId ? (stop.query || stop.name).trim() : "";
+  const selectedStopMapUrl =
+    !useIframeFallback && model.fitPoints.length > 0 && selectedStopQuery
+      ? googleSearchUrl(selectedStopQuery)
       : "";
 
   const focusedDayDate = focusedDay ? monthDay(focusedDay.date) : "";
@@ -253,16 +229,6 @@ export function MapPanel({
               <h2>{headerTitle}</h2>
               {subtitle ? <p className="map-toolbar__subtitle">{subtitle}</p> : null}
             </div>
-            {externalUrl ? (
-              <a
-                className="map-open-link"
-                href={externalUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {LABELS.openInGoogleMaps}
-              </a>
-            ) : null}
           </div>
 
           {activeDay === "all" && effectiveDays.length > 1 ? (
@@ -274,7 +240,9 @@ export function MapPanel({
             />
           ) : null}
 
-          {!useIframeFallback && focusedDay && (model.fitPoints.length > 0 || onExpandMap) ? (
+          {!useIframeFallback &&
+          focusedDay &&
+          (model.fitPoints.length > 0 || onExpandMap || selectedStopMapUrl) ? (
             <div className="route-map__controls">
               {model.fitPoints.length > 0 ? (
                 <button
@@ -295,6 +263,17 @@ export function MapPanel({
                   <Icon name="maximize" size={14} />
                   {LABELS.expandMap}
                 </button>
+              ) : null}
+              {selectedStopMapUrl ? (
+                <a
+                  className="route-map__btn map-open-link"
+                  href={selectedStopMapUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Icon name="externalLink" size={14} />
+                  {LABELS.openInGoogleMaps}
+                </a>
               ) : null}
             </div>
           ) : null}
@@ -334,7 +313,7 @@ export function MapPanel({
 
         <div className="map-details">
           {day && stop && selectedStopId ? (
-            <StopDetails day={day} stop={stop} hotel={hotel} />
+            <StopDetails day={day} stop={stop} />
           ) : (
             <>
               <h3 className="map-details__title">

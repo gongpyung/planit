@@ -16,7 +16,7 @@
 
 .day-card__header {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-4);
   align-items: center;
   padding: var(--space-4);
@@ -370,12 +370,6 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-}
-
-.skeleton--pill-cta {
-  display: inline-block;
-  height: 44px;
-  border-radius: var(--radius-control);
 }
 
 .skeleton--map-frame {

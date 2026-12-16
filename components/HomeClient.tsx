@@ -55,7 +55,6 @@ import type {
   Stop,
   StopPatch,
   TransportInfo,
-  TravelMode,
   Trip,
   TripTab,
   TripTip,
@@ -553,20 +552,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         showToast(`${dayIndex + 1}일 일정을 삭제했습니다.`, { canUndo: true });
       },
     });
-  }
-
-  async function handleChangeTravelMode(dayId: string, travelMode: TravelMode) {
-    if (!activeTrip || !canEditTrip) return;
-    try {
-      await applyOps(
-        activeTrip.id,
-        [{ op: "set_travel_mode", dayId, travelMode }],
-        { label: "이동 수단 변경" },
-      );
-      showToast("이동 수단을 변경했습니다.", { canUndo: true });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "이동 수단을 변경하지 못했습니다.");
-    }
   }
 
   async function handleReorderStop(dayId: string, stopId: string, toIndex: number) {
@@ -1099,7 +1084,6 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
                 onEditStop={(dayId, stop) =>
                   setActiveDialog({ kind: "stop", mode: "edit", dayId, stop })
                 }
-                onChangeTravelMode={(dayId, mode) => void handleChangeTravelMode(dayId, mode)}
                 onDeleteDay={requestDeleteDay}
                 onBackfillDayCoords={(dayId) => void handleBackfillDayCoords(dayId)}
                 onExpandDayRoute={(dayId) => setRouteModalDayId(dayId)}

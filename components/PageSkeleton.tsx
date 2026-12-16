@@ -115,16 +115,11 @@ export function PageSkeleton({ label, showUtilityBar = true }: PageSkeletonProps
               <div className="skeleton-stack" style={{ flex: 1 }}>
                 <span className="skeleton skeleton--line" style={{ width: 160, height: 22 }} />
               </div>
-              <span className="skeleton skeleton--pill-cta" style={{ width: 112 }} />
             </div>
             <div className="map-frame-wrap skeleton skeleton--map-frame" />
             <div className="map-details">
               <span className="skeleton skeleton--line" style={{ width: "55%", height: 18 }} />
               <span className="skeleton skeleton--line" style={{ width: "82%", height: 14 }} />
-              <div className="map-actions">
-                <span className="skeleton skeleton--pill-cta" style={{ width: 120 }} />
-                <span className="skeleton skeleton--pill-cta" style={{ width: 104 }} />
-              </div>
             </div>
           </div>
         </section>

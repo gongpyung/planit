@@ -68,6 +68,8 @@ describe("MapPanel", () => {
     expect(markup).toContain("크게 보기");
     expect(markup).toContain("위치 미확인 장소 1곳");
     expect(markup).toContain("자동 찾기");
+    expect(markup).not.toContain("map-open-link");
+    expect(markup).not.toContain("Google Maps");
     expect(markup).not.toContain("<iframe");
   });
 
@@ -111,6 +113,8 @@ describe("MapPanel", () => {
     );
 
     expect(markup).toContain("<iframe");
+    expect(markup).not.toContain("map-open-link");
+    expect(markup).not.toContain("map-actions");
   });
 
   it("hides day pills when activeDay locks to a specific day", () => {
@@ -144,9 +148,13 @@ describe("MapPanel", () => {
     );
 
     expect(markup).toContain("오도리 공원");
-    expect(markup).toContain("장소 열기");
-    expect(markup).toContain("숙소에서 길찾기");
-    expect(markup).toContain("오늘 경로");
+    expect(markup).toContain("route-map__btn map-open-link");
+    expect(markup).toContain("Google Maps");
+    expect(markup).toContain("https://www.google.com/maps/search/?api=1&amp;query=Odori");
+    expect(markup).not.toContain("장소 열기");
+    expect(markup).not.toContain("숙소에서 길찾기");
+    expect(markup).not.toContain("오늘 경로");
+    expect(markup).not.toContain("map-actions");
     expect(markup).toContain("route-map__canvas");
     expect(markup).not.toContain("<iframe");
   });
@@ -188,16 +196,38 @@ describe("DayRouteModal", () => {
     expect(markup).toContain("1일 루트 지도 · 12/17 (목)");
     expect(markup).toContain("map-day-pills");
     expect(markup).toContain("전체 맞춤");
-    expect(markup).toContain("오늘 경로");
+    expect(markup).toContain("route-map__btn map-open-link");
+    expect(markup).toContain("Google Maps");
+    expect(markup).toContain("https://www.google.com/maps/search/?api=1&amp;query=Odori");
     expect(markup).toContain("route-map__canvas is-modal");
     expect(markup).toContain("위치 미확인 장소 1곳");
     expect(markup).toContain("찾는 중...");
-    expect(markup).toContain("장소 열기");
+    expect(markup).not.toContain("오늘 경로");
+    expect(markup).not.toContain("장소 열기");
+    expect(markup).not.toContain("숙소에서 길찾기");
+    expect(markup).not.toContain("map-actions");
     const detailsStart = markup.indexOf('<div class="map-details">');
     expect(detailsStart).toBeGreaterThan(-1);
     const detailsMarkup = markup.slice(detailsStart);
     expect(detailsMarkup).toContain('<h3 class="map-details__title">오도리 공원</h3>');
     expect(detailsMarkup).toContain("12/17 (목) · 관광");
+  });
+
+  it("omits Google Maps external link in DayRouteModal when no stop is selected", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(DayRouteModal, {
+        open: true,
+        days: DAYS,
+        hotel: HOTEL,
+        focusedDayId: "d1",
+        visited: [],
+        onClose: () => {},
+        onSelectStop: () => {},
+      }),
+    );
+
+    expect(markup).not.toContain("map-open-link");
+    expect(markup).not.toContain("오늘 경로");
   });
 
   it("surfaces missing hotel coordinates in MissingCoordsBanner even when all stops have coordinates", () => {

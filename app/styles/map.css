@@ -63,6 +63,7 @@
   cursor: pointer;
   font-size: 0.84rem;
   font-weight: 600;
+  text-decoration: none;
   white-space: nowrap;
   transition:
     background-color 0.16s var(--ease-out),
@@ -72,6 +73,10 @@
 .route-map__btn:hover {
   border-color: var(--line-strong);
   background: var(--surface-soft);
+}
+
+.route-map__btn.map-open-link {
+  color: var(--route-fg);
 }
 
 .map-day-pills {
@@ -329,12 +334,6 @@ body[data-chat-resizing="true"] .route-map__canvas {
   font-size: 0.92rem;
 }
 
-.map-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 .inline-map {
   display: none;
 }
@@ -372,10 +371,7 @@ body[data-chat-resizing="true"] .route-map__canvas {
 }
 
 .day-header-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  display: none;
 }
 
 /* Match specificity against .day-tool-btn defined later in chat.css. */

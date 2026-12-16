@@ -4,7 +4,7 @@ import { useState } from "react";
 import { buildDayRouteModel, formatRouteDistance, resolveFocusedDay } from "@/lib/dayRoute";
 import { monthDay, weekday } from "@/lib/format";
 import { LABELS } from "@/lib/labels";
-import { googleRouteUrl, googleSearchUrl } from "@/lib/maps";
+import { googleSearchUrl } from "@/lib/maps";
 import type { Day, Hotel } from "@/lib/types";
 import { DayRouteMapCanvas } from "./DayRouteMapCanvas";
 import { Icon } from "./Icon";
@@ -60,12 +60,9 @@ export function DayRouteModal({
       ? focusedDay.stops.find((s) => s.id === selectedStopId) ?? null
       : null;
 
-  const hotelQuery = hotel.query || hotel.name;
-  const routeUrl = focusedDay
-    ? googleRouteUrl(focusedDay.stops, focusedDay.travelMode, hotelQuery)
-    : hotelQuery
-      ? googleSearchUrl(hotelQuery)
-      : "";
+  const activeStopQuery = activeStop ? (activeStop.query || activeStop.name).trim() : "";
+  const selectedStopMapUrl =
+    model.fitPoints.length > 0 && activeStopQuery ? googleSearchUrl(activeStopQuery) : "";
   const dayDate = focusedDay ? monthDay(focusedDay.date) : "";
   const dayWeekday = focusedDay ? weekday(focusedDay.date) : "";
   const dayDateLabel = dayDate && dayWeekday ? `${dayDate} (${dayWeekday})` : dayDate;
@@ -104,9 +101,15 @@ export function DayRouteModal({
                 {LABELS.fitRoute}
               </button>
             ) : null}
-            {routeUrl ? (
-              <a className="map-open-link" href={routeUrl} target="_blank" rel="noreferrer">
-                {LABELS.todayRouteLink}
+            {selectedStopMapUrl ? (
+              <a
+                className="route-map__btn map-open-link"
+                href={selectedStopMapUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Icon name="externalLink" size={14} />
+                {LABELS.openInGoogleMaps}
               </a>
             ) : null}
           </div>
@@ -136,7 +139,7 @@ export function DayRouteModal({
 
         {focusedDay && activeStop ? (
           <div className="map-details">
-            <StopDetails day={focusedDay} stop={activeStop} hotel={hotel} showStopName />
+            <StopDetails day={focusedDay} stop={activeStop} showStopName />
           </div>
         ) : null}
       </div>
